@@ -188,6 +188,11 @@ fi
 if [ -n "${MIGRATE_FROM}" ]; then
   env -u SUAP_SETUP_ENV_FILE SUAP_SETUP_CONFIG_DIR="${CONFIG_DIR}" SUAP_SETUP_STATE_DIR="${STATE_DIR}" \
     "${PREFIX}/current/bin/suap-setup" config migrate --from "${MIGRATE_FROM}" || exit 1
+  # A migração roda como root (sudo): os arquivos copiados nasceriam de root, ilegíveis
+  # para o usuário. Devolve o dono ao usuário que chamou o sudo.
+  if [ -n "${_owner}" ]; then
+    _priv "${CONFIG_DIR}" chown -R "${_owner}" "${CONFIG_DIR}" "${STATE_DIR}" || exit 1
+  fi
 fi
 
 msg_action "suap-setup ${TAG} instalado. Teste com: suap-setup version"

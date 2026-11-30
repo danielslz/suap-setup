@@ -77,3 +77,13 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     run "${BIN}" config migrate
     assert_failure
 }
+@test "load_env_file: .env sem leitura encerra com erro e dica de chown" {
+    [ "$(id -u)" = "0" ] && skip "root lê qualquer arquivo"
+    f="$(mktemp)"; echo 'X=1' > "$f"; chmod 000 "$f"
+    run bash -c "export TERM=xterm; source '${PROJECT_ROOT}/lib/common.sh'; load_env_file '$f'; echo continuou"
+    chmod 600 "$f"; rm -f "$f"
+    assert_failure
+    assert_output --partial "Sem permissão de leitura"
+    assert_output --partial "sudo chown -R"
+    refute_output --partial "continuou"
+}

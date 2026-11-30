@@ -537,6 +537,12 @@ load_env_file() {
   if [ ! -f "${env_path}" ]; then
     create_default_env "${env_path}"
   fi
+  # Sem leitura, seguir com os padrões levaria a caminhos errados (ex.: SUAP_DEPLOY_DIR).
+  if [ ! -r "${env_path}" ]; then
+    msg_error "Sem permissão de leitura em ${env_path} (dono: $(stat -c '%U' "${env_path}" 2>/dev/null || echo '?'))."
+    msg_error "Corrija com: sudo chown -R \"$(id -un)\" \"$(dirname "${env_path}")\""
+    exit 1
+  fi
 
   # Carregar variáveis ignorando comentários e linhas vazias
   while IFS='=' read -r key value; do
