@@ -447,7 +447,7 @@ Comandos: `setup`, `build`, `pull`, `up`, `down`, `restart`, `update`, `image-co
 ```bash
 # Nó de aplicação atrás de balanceador que termina o TLS
 NODE_DB_PASSWORD='...' NODE_REDIS_PASSWORD='...' \
-bash docker/prod/configure-node.sh --role app --db-host 10.0.1.5 --redis-host 10.0.1.5 \
+suap-setup node configure --role app --db-host 10.0.1.5 --redis-host 10.0.1.5 \
   --ssl false --site-url https://suap.instituicao.edu.br --trusted-proxies 10.0.0.10 --yes
 ```
 
@@ -527,7 +527,7 @@ O Arcane Manager mostra apenas o Docker da máquina em que roda. Para ver outros
    ```
 
    Sem as variáveis, o script pergunta a URL do Manager e o token (digitado de forma oculta). No Manager, o environment deve ficar **Online** ou **Standby** (Standby é o estado normal do transporte `poll`, que faz check-in periódico e abre o túnel sob demanda).
-4. **Migrar um agent Direct para Edge.** Uma instalação feita antes do modo Edge continua em Direct (o token de um environment Direct não serve para um Edge). Crie um environment Edge no Manager e rode `ARCANE_AGENT_MODE=edge ARCANE_AGENT_TOKEN='arc_...' bash docker/arcane-agent-setup.sh` no host; a porta 3553 deixa de ser publicada. Depois remova o environment Direct antigo.
+4. **Migrar um agent Direct para Edge.** Uma instalação feita antes do modo Edge continua em Direct (o token de um environment Direct não serve para um Edge). Crie um environment Edge no Manager e rode `ARCANE_AGENT_MODE=edge ARCANE_AGENT_TOKEN='arc_...' suap-setup stack arcane-agent` no host; a porta 3553 deixa de ser publicada. Depois remova o environment Direct antigo.
 
 | Variável | Padrão | Descrição |
 |---|---|---|

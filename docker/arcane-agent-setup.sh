@@ -56,7 +56,7 @@ case "${ARCANE_AGENT_MODE}" in edge|direct) ;; *) msg_error "ARCANE_AGENT_MODE a
 ARCANE_EDGE_TRANSPORT="${ARCANE_EDGE_TRANSPORT:-poll}"
 case "${ARCANE_EDGE_TRANSPORT}" in poll|auto|websocket|grpc) ;; *) msg_error "ARCANE_EDGE_TRANSPORT aceita poll, auto, websocket ou grpc."; exit 1 ;; esac
 if [ "${ARCANE_AGENT_MODE}" = "direct" ]; then
-  msg_skip "Modo Direct: o Arcane o marcou como obsoleto (será removido na v3). Para migrar, crie um environment Edge no Manager e rode: ARCANE_AGENT_MODE=edge ARCANE_AGENT_TOKEN='arc_...' bash docker/arcane-agent-setup.sh"
+  msg_skip "Modo Direct: o Arcane o marcou como obsoleto (será removido na v3). Para migrar, crie um environment Edge no Manager e rode: ARCANE_AGENT_MODE=edge ARCANE_AGENT_TOKEN='arc_...' suap-setup stack arcane-agent"
 fi
 ARCANE_TZ="${ARCANE_TZ:-$(host_timezone)}"
 [[ "${ARCANE_TZ}" =~ ^[A-Za-z0-9_+/-]+$ ]] || { msg_error "ARCANE_TZ inválido: ${ARCANE_TZ}"; exit 1; }

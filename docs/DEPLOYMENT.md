@@ -51,7 +51,7 @@
 - [15. Docker — Produção multi-servidor e multi-nó](#15-docker--produção-multi-servidor-e-multi-nó)
   - [15.1. Papéis e profiles](#151-papéis-e-profiles)
   - [15.2. Ordem recomendada de implantação](#152-ordem-recomendada-de-implantação)
-  - [15.3. Configurando cada nó com `configure-node.sh`](#153-configurando-cada-nó-com-configure-nodesh)
+  - [15.3. Configurando cada nó com `suap-setup node configure`](#153-configurando-cada-nó-com-suap-setup-node-configure)
   - [15.4. TLS e Nginx](#154-tls-e-nginx)
   - [15.5. Balanceador e drain protocol](#155-balanceador-e-drain-protocol)
   - [15.6. Mídia compartilhada](#156-mídia-compartilhada)
@@ -59,7 +59,7 @@
   - [15.8. Validação](#158-validação)
   - [15.9. Exemplo: 3 VMs (prova de conceito / homologação distribuída)](#159-exemplo-3-vms-prova-de-conceito--homologação-distribuída)
   - [15.10. Monitoramento dos containers com o Arcane](#1510-monitoramento-dos-containers-com-o-arcane)
-- [16. Operação diária (suap-deploy.sh)](#16-operação-diária-suap-deploysh)
+- [16. Operação diária (suap-setup deploy)](#16-operação-diária-suap-setup-deploy)
   - [16.1. Rotinas recomendadas](#161-rotinas-recomendadas)
   - [16.2. Escalando workers](#162-escalando-workers)
 - [17. Docker — Atualização sem downtime](#17-docker--atualização-sem-downtime)
@@ -756,7 +756,7 @@ suap-setup deploy check          # valida a configuração
 suap-setup deploy update         # pull/build e sobe (ou reinicia com drain)
 ```
 
-### 15.3. Configurando cada nó com `configure-node.sh`
+### 15.3. Configurando cada nó com `suap-setup node configure`
 
 O script edita o `.env` do `suap_deploy` com segurança: faz **backup** (`.env.bak-<data>`), mostra o que muda (segredos mascarados), grava com permissão `600` e ajusta o symlink do Nginx. Sem argumentos e em terminal interativo ele pergunta cada item mostrando o valor atual; com opções, é totalmente não interativo (`--yes`). `--dry-run` mostra as alterações sem gravar.
 
@@ -1110,7 +1110,7 @@ No exemplo das 3 VMs:
 
 ---
 
-## 16. Operação diária (suap-deploy.sh)
+## 16. Operação diária (suap-setup deploy)
 
 Para operar o `suap_deploy` **sem mudar de diretório** e sem decorar os alvos do Makefile, use o atalho `suap-setup deploy` (equivale a `docker/prod/suap-deploy.sh`). Ele é uma camada fina: resolve `SUAP_DEPLOY_DIR` (do `.env` do `suap-setup`), valida pré-requisitos e delega para o `make` e o `docker compose` do `suap_deploy`. Funciona de qualquer pasta, é não interativo e serve para SSH, cron e automações.
 

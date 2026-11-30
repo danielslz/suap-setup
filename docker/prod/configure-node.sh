@@ -129,7 +129,7 @@ if [ ! -f "${DEPLOY_DIR}/Makefile" ]; then
   exit 1
 fi
 if [ ! -f "${ENV_FILE}" ]; then
-  msg_error "Arquivo ${ENV_FILE} não encontrado. Rode 'make setup' (bash docker/prod/suap-deploy.sh setup) antes."
+  msg_error "Arquivo ${ENV_FILE} não encontrado. Rode 'suap-setup deploy setup' (make setup) antes."
   exit 1
 fi
 
@@ -513,12 +513,12 @@ if command -v docker &>/dev/null; then
        [ -n "$(docker ps -q --filter "label=com.docker.compose.service=${_svc}" \
                --filter "label=com.docker.compose.project.working_dir=${DEPLOY_DIR}" 2>/dev/null)" ]; then
       msg_skip "O container '${_svc}' continua em execução, mas saiu dos profiles deste nó."
-      echo "  Remova-o (evita tarefas agendadas duplicadas): bash docker/prod/suap-deploy.sh compose rm -sf ${_svc}"
+      echo "  Remova-o (evita tarefas agendadas duplicadas): suap-setup deploy compose rm -sf ${_svc}"
     fi
   done
 fi
 echo ""
 echo "  Próximos passos:"
-echo "    bash docker/prod/suap-deploy.sh check       # valida a configuração"
-echo "    bash docker/prod/suap-deploy.sh update      # build/pull e sobe (ou reinicia com drain)"
+echo "    suap-setup deploy check       # valida a configuração"
+echo "    suap-setup deploy update      # build/pull e sobe (ou reinicia com drain)"
 echo ""

@@ -9,7 +9,8 @@ set -u
 # pré-requisitos e encadeia as sequências corretas (ex.: 'update' respeita o
 # drain protocol). Serve para uso por SSH, cron e automações.
 #
-# Uso: bash docker/prod/suap-deploy.sh <comando> [argumentos]
+# Uso: suap-setup deploy <comando> [argumentos]
+     (num clone: bash docker/prod/suap-deploy.sh <comando> [argumentos])
 # Ajuda: bash docker/prod/suap-deploy.sh help
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -25,7 +26,8 @@ usage() {
   cat <<EOF
 ${GREEN}suap-deploy.sh${NO_COLOR} - opera o suap_deploy em ${DEPLOY_DIR}
 
-Uso: bash docker/prod/suap-deploy.sh <comando> [argumentos]
+Uso: suap-setup deploy <comando> [argumentos]
+     (num clone: bash docker/prod/suap-deploy.sh <comando> [argumentos])
 
 Ciclo de vida
   setup                 Bootstrap do suap_deploy (make setup, interativo)
@@ -82,9 +84,9 @@ Outros
   compose <args...>     docker compose no diretório do suap_deploy
 
 Exemplos
-  bash docker/prod/suap-deploy.sh update --git-pull
-  bash docker/prod/suap-deploy.sh logs web nginx
-  bash docker/prod/suap-deploy.sh exec python manage.py createsuperuser
+  suap-setup deploy update --git-pull --migrate --sync-permissions
+  suap-setup deploy logs web nginx
+  suap-setup deploy exec python manage.py createsuperuser
 EOF
 }
 
@@ -112,7 +114,7 @@ _require_docker() {
 
 _require_env() {
   if [ ! -f "${DEPLOY_DIR}/.env" ]; then
-    msg_error "Arquivo ${DEPLOY_DIR}/.env não encontrado. Rode: bash docker/prod/suap-deploy.sh setup"
+    msg_error "Arquivo ${DEPLOY_DIR}/.env não encontrado. Rode: suap-setup deploy setup"
     exit 1
   fi
 }
@@ -158,7 +160,7 @@ _preflight_perms() {
   for sub in media/tmp logs/suap sessions; do
     if [ -d "${d}/${sub}" ] && ! _writable_by_www "${d}/${sub}"; then
       msg_error "deploy/${sub} não é gravável pelo www-data (UID 33): o Celery/web falhariam com PermissionError."
-      msg_error "Corrija com: bash docker/prod/suap-deploy.sh fix-perms"
+      msg_error "Corrija com: suap-setup deploy fix-perms"
       exit 1
     fi
   done
@@ -241,7 +243,7 @@ cmd_update() {
     fi
     msg_action "Buildando imagens..."
     if ! _mk build; then
-      msg_error "O build falhou. Se o erro é de dependência do SUAP (ex.: compilação de um pacote Python), compile em OUTRO nó que já tenha a imagem e copie para este: bash docker/prod/suap-deploy.sh image-copy <usuario@este-host> (no nó de origem), depois use: update --no-build"
+      msg_error "O build falhou. Se o erro é de dependência do SUAP (ex.: compilação de um pacote Python), compile em OUTRO nó que já tenha a imagem e copie para este: suap-setup deploy image-copy <usuario@este-host> (no nó de origem), depois use: suap-setup deploy update --no-build"
       exit 1
     fi
   else
@@ -460,7 +462,7 @@ cmd_image_copy() {
     echo "  1. Deixar o código no MESMO commit da imagem (o modo local monta src/suap por cima dela):"
     echo "       git -C <SUAP_DEPLOY_DIR>/src/suap fetch && git -C <SUAP_DEPLOY_DIR>/src/suap checkout ${commit}"
   fi
-  echo "  2. Subir sem compilar:  bash docker/prod/suap-deploy.sh update --no-build"
+  echo "  2. Subir sem compilar:  suap-setup deploy update --no-build"
   echo "     (ou 'up'/'restart'). Não use 'update' sem --no-build nem 'build' no destino: eles recompilam."
   echo ""
 }
@@ -520,7 +522,7 @@ cmd_migrate() {
     case "${arg}" in
       --yes|-y) yes="true" ;;
       --plan) plan_only="true" ;;
-      -h|--help) echo "Uso: bash docker/prod/suap-deploy.sh migrate [--plan] [--yes]"; return 0 ;;
+      -h|--help) echo "Uso: suap-setup deploy migrate [--plan] [--yes]"; return 0 ;;
       *) msg_error "Opção desconhecida para migrate: ${arg}"; return 1 ;;
     esac
   done
@@ -551,7 +553,7 @@ cmd_sync_permissions() {
   for arg in "$@"; do
     case "${arg}" in
       --yes|-y) yes="true" ;;
-      -h|--help) echo "Uso: bash docker/prod/suap-deploy.sh sync-permissions [--yes]"; return 0 ;;
+      -h|--help) echo "Uso: suap-setup deploy sync-permissions [--yes]"; return 0 ;;
       *) msg_error "Opção desconhecida para sync-permissions: ${arg}"; return 1 ;;
     esac
   done
@@ -571,9 +573,9 @@ cmd_sync_permissions() {
 CLEAN_TMP_CRON_FILE="${CLEAN_TMP_CRON_FILE:-/etc/cron.d/suap-media-tmp}"
 _clean_tmp_usage() {
   cat <<EOF
-Uso: bash docker/prod/suap-deploy.sh clean-tmp [--days N] [--dry-run] [--yes]
-     bash docker/prod/suap-deploy.sh clean-tmp --install-cron [--days N] [--hour H]
-     bash docker/prod/suap-deploy.sh clean-tmp --remove-cron
+Uso: suap-setup deploy clean-tmp [--days N] [--dry-run] [--yes]
+     suap-setup deploy clean-tmp --install-cron [--days N] [--hour H]
+     suap-setup deploy clean-tmp --remove-cron
   --days N        Idade mínima em dias (padrão: 3)
   --dry-run       Só mostra quantos arquivos e quanto espaço seriam liberados
   --yes           Não pede confirmação (obrigatório sem terminal)
