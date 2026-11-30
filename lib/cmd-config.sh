@@ -120,14 +120,19 @@ if [ -f "${FROM}/.env" ]; then
     _copy_one "${FROM}/.env" "${DEST_ENV}" 600 || rc=1
   fi
 fi
+_state_items=0
 if [ -d "${FROM}/.state" ] && ! [ "${FROM}/.state" -ef "${DEST_STATE}" ]; then
   for f in "${FROM}/.state"/* "${FROM}/.state"/.[!.]*; do
     [ -e "${f}" ] || continue
+    _state_items=$((_state_items + 1))
     name="$(basename "${f}")"
     mode=""
     [ "${name}" = "arcane.key" ] && mode=600
     _copy_one "${f}" "${DEST_STATE}/${name}" "${mode}" || rc=1
   done
+fi
+if [ ! -f "${FROM}/.env" ] && [ "${_state_items}" = "0" ]; then
+  msg_skip "Nada para migrar em ${FROM}: sem .env e com .state vazio. Os stacks Docker guardam a configuração em /opt/docker/<nome>/.env e não precisam desta migração."
 fi
 [ "${rc}" = "0" ] && echo "Destinos: .env em ${DEST_ENV}; estado em ${DEST_STATE}."
 exit "${rc}"

@@ -87,3 +87,10 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     assert_output --partial "sudo chown -R"
     refute_output --partial "continuou"
 }
+@test "config migrate: clone sem .env e com .state vazio avisa que não há nada para migrar" {
+    rm -f "${CLONE}/.env"; rm -rf "${CLONE}/.state"; mkdir -p "${CLONE}/.state"
+    run "${BIN}" config migrate --from "${CLONE}"
+    assert_success
+    assert_output --partial "Nada para migrar"
+    refute_output --partial "Copiado"
+}
