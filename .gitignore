@@ -40,3 +40,6 @@ __pycache__/
 # Artefatos de workflows de agentes
 .agents/
 .worktrees/
+
+# Specs do Kiro (planejamento inicial, desatualizadas; mantidas só localmente)
+.kiro/specs/
