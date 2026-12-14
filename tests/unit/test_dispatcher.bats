@@ -65,7 +65,7 @@ teardown() {
         "host dev" "host prod" "host update" "host redis" "host nginx" "host postgres"
         "docker dev" "docker prod" "docker install"
         "stack redis" "stack postgres" "stack dockhand" "stack arcane" "stack arcane-agent" "stack haproxy" "stack minio"
-        "deploy status" "node configure" "menu"
+        "deploy status" "node configure" "menu" "doctor" "configure" "host adopt"
         "revert redis" "revert postgres" "revert dockhand" "revert arcane" "revert arcane-agent" "revert haproxy" "revert minio"
         "revert host dev" "revert docker dev" "revert docker prod" "revert docker install"
         "revert stack redis" "revert stack minio"

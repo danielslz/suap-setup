@@ -1,0 +1,182 @@
+#!/usr/bin/env bats
+# tests/unit/test_update.bats - lib/update-common.sh via wrapper deb/suap-update.sh com stubs no PATH
+setup() {
+    load '../test_helper/common-setup'
+    export TERM=xterm
+    TD="$(mktemp -d)"
+    STUBS="$TD/stubs"; mkdir -p "$STUBS"
+    export CALLS="$TD/calls.log"; : > "$CALLS"
+    export BASE_DIR="$TD/base"
+    mkdir -p "$BASE_DIR/suap/requirements" "$BASE_DIR/venv/bin" "$BASE_DIR/logs" "$TD/state"
+    : > "$BASE_DIR/suap/requirements/production.txt"
+    # git: registra e responde ao mínimo
+    cat > "$STUBS/git" <<'S'
+#!/bin/bash
+echo "git $*" >> "$CALLS"
+case "$1" in
+  rev-parse)
+    case "$*" in
+      *"--abbrev-ref"*) echo main ;;
+      *"--verify"*) exit 0 ;;
+      *) echo "${GIT_HEAD:-aaa111}" ;;
+    esac ;;
+  pull) [ -z "${GIT_PULL_FAIL:-}" ] || exit 1 ;;
+  status) [ -z "${GIT_DIRTY:-}" ] || echo " M x" ;;
+esac
+exit 0
+S
+    for c in supervisorctl uv sudo chown; do
+        printf '#!/bin/bash\necho "%s $*" >> "$CALLS"\nexit 0\n' "$c" > "$STUBS/$c"
+    done
+    printf '#!/bin/bash\necho www-data:x:33:33\n' > "$STUBS/getent"
+    printf '#!/bin/bash\necho 33\n' > "$STUBS/id"
+    # python do venv: registra e falha se pip install pedido com PIP_FAIL
+    cat > "$BASE_DIR/venv/bin/python" <<'S'
+#!/bin/bash
+echo "python $*" >> "$CALLS"
+[ -z "${PIP_FAIL:-}" ] || [ "$1 $2" != "-m pip" ] || exit 1
+exit 0
+S
+    chmod +x "$STUBS"/* "$BASE_DIR/venv/bin/python"
+    touch "$BASE_DIR/venv/bin/pip"; chmod +x "$BASE_DIR/venv/bin/pip"
+    export PATH="$STUBS:$PATH"
+    export SUAP_SETUP_ENV_FILE="$TD/.env"
+    export SUAP_SETUP_STATE_DIR="$TD/state"
+    export SUAP_SETUP_NO_SUDO=1
+    printf 'BASE_DIR=%s\nSUAP_DIR=%s/suap\nVENV_DIR=%s/venv\n' "$BASE_DIR" "$BASE_DIR" "$BASE_DIR" > "$SUAP_SETUP_ENV_FILE"
+    W="${PROJECT_ROOT}/deb/suap-update.sh"
+}
+teardown() { rm -rf "$TD"; }
+envset() { printf '%s\n' "$@" >> "$SUAP_SETUP_ENV_FILE"; }
+
+@test "--help sai 0" {
+    run bash "$W" --help
+    assert_success
+    assert_output --partial "--dry-run"
+}
+@test "opção desconhecida sai 1" {
+    run bash "$W" --xpto
+    assert_failure 1
+}
+@test "pip: usa python -m pip install -r e nunca chama uv" {
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -q "python -m pip install -r $BASE_DIR/suap/requirements/production.txt" "$CALLS"
+    ! grep -q '^uv ' "$CALLS"
+}
+@test "pyvenv.cfg com uv usa uv sync" {
+    printf 'uv = 0.4\n' > "$BASE_DIR/venv/pyvenv.cfg"
+    touch "$BASE_DIR/suap/pyproject.toml"
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -q '^uv sync --group prod' "$CALLS"
+    ! grep -q 'm pip' "$CALLS"
+}
+@test "SUAP_PYTHON_PKG=pip vence pyvenv.cfg com uv" {
+    printf 'uv = 0.4\n' > "$BASE_DIR/venv/pyvenv.cfg"
+    envset SUAP_PYTHON_PKG=pip
+    run bash "$W" --yes --no-doctor
+    assert_success
+    ! grep -q '^uv ' "$CALLS"
+}
+@test "arquivo de requisitos: ordem production, prod, requirements.txt" {
+    rm "$BASE_DIR/suap/requirements/production.txt"
+    : > "$BASE_DIR/suap/requirements.txt"
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -q "pip install -r $BASE_DIR/suap/requirements.txt" "$CALLS"
+}
+@test "sem arquivo de requisitos e sem uv: erro claro" {
+    rm "$BASE_DIR/suap/requirements/production.txt"
+    run bash "$W" --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "requisitos"
+    ! grep -q 'supervisorctl stop' "$CALLS"
+}
+@test "papel app: migrate/collectstatic por padrão, sync_permissions não; só programa suap" {
+    envset SUAP_NODE_ROLE=app
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -q 'manage.py migrate' "$CALLS"
+    grep -q 'manage.py collectstatic --noinput' "$CALLS"
+    ! grep -q sync_permissions "$CALLS"
+    grep -qx 'supervisorctl stop suap' "$CALLS"
+    grep -qx 'supervisorctl start suap' "$CALLS"
+}
+@test "papel celery: nunca migrate/collectstatic, programas do celery" {
+    envset SUAP_NODE_ROLE=celery
+    run bash "$W" --yes --no-doctor --migrate --collectstatic
+    assert_success
+    ! grep -q 'manage.py' "$CALLS"
+    grep -qx 'supervisorctl stop celery_worker celery_beat celery_flower' "$CALLS"
+}
+@test "papel nginx: erro orientando o doctor" {
+    envset SUAP_NODE_ROLE=nginx
+    run bash "$W" --yes
+    assert_failure 1
+    assert_output --partial "doctor"
+}
+@test "sem papel: legado usa stop all/start all" {
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -qx 'supervisorctl stop all' "$CALLS"
+    grep -qx 'supervisorctl start all' "$CALLS"
+}
+@test "flag vence SUAP_UPDATE_* do .env" {
+    envset SUAP_UPDATE_MIGRATE=yes SUAP_UPDATE_SYNC_PERMISSIONS=yes
+    run bash "$W" --yes --no-doctor --no-migrate --no-sync-permissions
+    assert_success
+    ! grep -q 'manage.py migrate' "$CALLS"
+    ! grep -q sync_permissions "$CALLS"
+}
+@test "SUAP_UPDATE_SYNC_PERMISSIONS=yes do .env executa sync_permissions" {
+    envset SUAP_UPDATE_SYNC_PERMISSIONS=yes
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -q 'manage.py sync_permissions' "$CALLS"
+}
+@test "estado de rollback é gravado antes do pull" {
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -q '^commit=aaa111$' "$TD/state/update-rollback"
+    grep -q '^branch=main$' "$TD/state/update-rollback"
+}
+@test "falha do git pull reinicia programas e sai 1" {
+    envset SUAP_NODE_ROLE=app
+    GIT_PULL_FAIL=1 run bash "$W" --yes --no-doctor
+    assert_failure 1
+    grep -qx 'supervisorctl start suap' "$CALLS"
+    ! grep -q 'm pip' "$CALLS"
+}
+@test "falha das dependências reinicia programas e sai 1" {
+    PIP_FAIL=1 run bash "$W" --yes --no-doctor
+    assert_failure 1
+    grep -qx 'supervisorctl start all' "$CALLS"
+    ! grep -q 'manage.py' "$CALLS"
+}
+@test "--rollback restaura o commit salvo e avisa sobre migrações" {
+    printf 'commit=bbb222\nbranch=main\ntimestamp=x\n' > "$TD/state/update-rollback"
+    run bash "$W" --rollback --no-doctor
+    assert_success
+    assert_output --partial "NÃO foram revertidas"
+    grep -q 'git reset -q --hard bbb222' "$CALLS"
+    grep -q 'm pip install' "$CALLS"
+}
+@test "--rollback recusa árvore suja" {
+    printf 'commit=bbb222\nbranch=main\n' > "$TD/state/update-rollback"
+    GIT_DIRTY=1 run bash "$W" --rollback --no-doctor
+    assert_failure 1
+    ! grep -q 'reset' "$CALLS"
+}
+@test "--rollback sem estado falha" {
+    run bash "$W" --rollback --no-doctor
+    assert_failure 1
+}
+@test "--dry-run não executa comandos mutantes nem grava estado" {
+    envset SUAP_NODE_ROLE=app
+    run bash "$W" --dry-run
+    assert_success
+    assert_output --partial "DRY-RUN: supervisorctl stop suap"
+    ! grep -Eq '^(supervisorctl|uv|chown) |^git (pull|reset|checkout|fetch)|python ' "$CALLS"
+    [ ! -e "$TD/state/update-rollback" ]
+}

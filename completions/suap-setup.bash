@@ -9,13 +9,15 @@ _suap_setup() {
   cmd="${COMP_WORDS[1]:-}"
 
   if [ "${COMP_CWORD}" -eq 1 ]; then
-    COMPREPLY=($(compgen -W "menu host docker stack deploy node revert config self-update version completion help --version --help" -- "${cur}"))
+    COMPREPLY=($(compgen -W "menu host docker stack deploy node revert config self-update doctor configure version completion help --version --help" -- "${cur}"))
     return 0
   fi
 
   case "${cmd}" in
     host)
-      [ "${COMP_CWORD}" -eq 2 ] && COMPREPLY=($(compgen -W "dev prod update redis nginx postgres" -- "${cur}"))
+      [ "${COMP_CWORD}" -eq 2 ] && COMPREPLY=($(compgen -W "dev prod update adopt redis nginx postgres" -- "${cur}"))
+      [ "${COMP_CWORD}" -gt 2 ] && [ "${COMP_WORDS[2]}" = "update" ] && COMPREPLY=($(compgen -W "--yes --migrate --no-migrate --collectstatic --no-collectstatic --sync-permissions --no-sync-permissions --ref --rollback --dry-run --no-doctor --help" -- "${cur}"))
+      [ "${COMP_CWORD}" -gt 2 ] && [ "${COMP_WORDS[2]}" = "adopt" ] && COMPREPLY=($(compgen -W "--role --dry-run --yes --no-doctor --help" -- "${cur}"))
       ;;
     docker)
       [ "${COMP_CWORD}" -eq 2 ] && COMPREPLY=($(compgen -W "dev prod install" -- "${cur}"))
@@ -51,6 +53,21 @@ _suap_setup() {
       ;;
     self-update)
       COMPREPLY=($(compgen -W "--version --check --rollback" -- "${cur}"))
+      ;;
+    configure)
+      case "${prev}" in
+        --role) COMPREPLY=($(compgen -W "app celery app+celery nginx redis" -- "${cur}")) ;;
+        --mode) COMPREPLY=($(compgen -W "native docker" -- "${cur}")) ;;
+        --env-file) COMPREPLY=($(compgen -f -- "${cur}")) ;;
+        *) COMPREPLY=($(compgen -W "--detect --yes --role --mode --dry-run --env-file --help" -- "${cur}")) ;;
+      esac
+      ;;
+    doctor)
+      case "${prev}" in
+        --role) COMPREPLY=($(compgen -W "app celery app+celery nginx redis" -- "${cur}")) ;;
+        --mode) COMPREPLY=($(compgen -W "native docker" -- "${cur}")) ;;
+        *) COMPREPLY=($(compgen -W "--role --mode --no-fetch --help" -- "${cur}")) ;;
+      esac
       ;;
     completion)
       [ "${COMP_CWORD}" -eq 2 ] && COMPREPLY=($(compgen -W "bash" -- "${cur}"))

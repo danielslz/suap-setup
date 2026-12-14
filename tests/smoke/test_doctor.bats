@@ -1,0 +1,109 @@
+#!/usr/bin/env bats
+# tests/smoke/test_doctor.bats - `suap-setup doctor` ponta a ponta com VM fictícia em diretório temporário
+setup() {
+    load '../test_helper/common-setup'
+    export TERM=xterm
+    unset SUAP_SETUP_DRY_RUN SUAP_SETUP_ENV_FILE SUAP_NODE_ROLE SUAP_NODE_MODE SUAP_PYTHON_PKG
+    TD="$(mktemp -d)"
+    BIN="${PROJECT_ROOT}/bin/suap-setup"
+    export SUAP_SETUP_CONFIG_DIR="${TD}/cfg" SUAP_SETUP_STATE_DIR="${TD}/state"
+    export SUAP_DETECT_ROOT="${TD}/root"
+    BASE="${TD}/app"
+    mkdir -p "${SUAP_SETUP_CONFIG_DIR}" "${SUAP_DETECT_ROOT}/etc/supervisor/conf.d" "${BASE}/scripts" "${BASE}/logs" \
+        "${BASE}/suap" "${BASE}/venv/bin" "${TD}/stubs"
+    # repositório git fictício do SUAP
+    git -C "${BASE}/suap" init -q
+    git -C "${BASE}/suap" -c user.name=t -c user.email=t@exemplo.invalid commit -q --allow-empty -m init
+    echo "django" > "${BASE}/suap/requirements.txt"
+    # virtualenv fictício com pip (sem uv)
+    local b
+    for b in python pip gunicorn celery flower; do printf '#!/bin/sh\necho 3.10.12\n' > "${BASE}/venv/bin/${b}"; chmod +x "${BASE}/venv/bin/${b}"; done
+    # supervisor: confs e runners iguais ao modelo
+    local p
+    source "${COMMON_SH}"; source "${LIB_DIR}/vm-common.sh"
+    for p in suap celery_worker celery_beat celery_flower; do
+        render_supervisor_conf "${PROJECT_ROOT}/supervisor/${p}.conf" "${BASE}" "${BASE}/suap" > "${SUAP_DETECT_ROOT}/etc/supervisor/conf.d/${p}.conf"
+        cp "${PROJECT_ROOT}/supervisor/run_${p}.sh" "${BASE}/scripts/"
+        chmod +x "${BASE}/scripts/run_${p}.sh"
+    done
+    # o runner referenciado precisa ser o do BASE: o conf já foi renderizado com ${BASE}/scripts
+    printf '#!/bin/sh\necho "suap RUNNING pid 1"\n' > "${TD}/stubs/supervisorctl"; chmod +x "${TD}/stubs/supervisorctl"
+    export PATH="${TD}/stubs:${PATH}"
+    ENVF="${TD}/cfg/.env"
+    export SUAP_SETUP_ENV_FILE="${ENVF}"
+    printf 'ID=ubuntu\nVERSION_ID="22.04"\n' > "${SUAP_DETECT_ROOT}/etc/os-release"
+    printf 'BASE_DIR=%s\nSUAP_DIR=%s/suap\nVENV_DIR=%s/venv\nCELERY_BROKER_URL=redis://:SenhaFicticia@127.0.0.1:1/3\n' "${BASE}" "${BASE}" "${BASE}" > "${ENVF}"
+    chmod 600 "${ENVF}"
+    cp "${ENVF}" "${BASE}/.env"
+}
+teardown() { rm -rf "$TD"; }
+
+@test "doctor --help sai 0 e cita --no-fetch" {
+    run "$BIN" doctor --help
+    assert_success
+    assert_output --partial "--no-fetch"
+}
+@test "doctor: opção desconhecida sai 1" {
+    run "$BIN" doctor --xpto
+    assert_failure 1
+}
+@test "doctor: papel inválido sai 1" {
+    run "$BIN" doctor --role banco
+    assert_failure 1
+    assert_output --partial "Papel inválido"
+}
+@test "doctor --role app: OK/WARN sem FAIL, reporta pip e não exige uv" {
+    run "$BIN" doctor --role app --no-fetch
+    assert_success
+    assert_output --partial "[OK]"
+    assert_output --partial "pip (uv não é necessário)"
+    refute_output --partial "[FAIL]"
+    assert_output --partial "Resumo:"
+}
+@test "doctor não vaza a senha do broker" {
+    run "$BIN" doctor --role app+celery --no-fetch
+    refute_output --partial "SenhaFicticia"
+}
+@test "doctor --role celery: broker inacessível gera FAIL e exit 1" {
+    run "$BIN" doctor --role celery --no-fetch
+    assert_failure 1
+    assert_output --partial "[FAIL]"
+    assert_output --partial "Broker inacessível"
+}
+@test "doctor: conf alterada gera WARN, não FAIL" {
+    echo "; alterado" >> "${SUAP_DETECT_ROOT}/etc/supervisor/conf.d/suap.conf"
+    run "$BIN" doctor --role app --no-fetch
+    assert_success
+    assert_output --partial "difere do modelo"
+}
+@test "doctor: conf ausente gera FAIL" {
+    rm "${SUAP_DETECT_ROOT}/etc/supervisor/conf.d/suap.conf"
+    run "$BIN" doctor --role app --no-fetch
+    assert_failure 1
+    assert_output --partial "Conf do programa suap não encontrada"
+}
+@test "doctor usa SUAP_NODE_ROLE do .env" {
+    echo "SUAP_NODE_ROLE=app" >> "${ENVF}"
+    run "$BIN" doctor --no-fetch
+    assert_success
+    assert_output --partial "Papel da VM: app"
+}
+@test "doctor --role redis lê redis.conf fictício" {
+    mkdir -p "${SUAP_DETECT_ROOT}/etc/redis"
+    printf 'bind 127.0.0.1\nport 1\nrequirepass SenhaRedisFicticia\n' > "${SUAP_DETECT_ROOT}/etc/redis/redis.conf"
+    run "$BIN" doctor --role redis
+    assert_output --partial "requirepass definido"
+    refute_output --partial "SenhaRedisFicticia"
+}
+@test "doctor não altera o .env nem os arquivos do Supervisor" {
+    before="$(find "${TD}/cfg" "${SUAP_DETECT_ROOT}" "${BASE}/scripts" -type f -exec cksum {} + | sort)"
+    run "$BIN" doctor --role app+celery --no-fetch
+    after="$(find "${TD}/cfg" "${SUAP_DETECT_ROOT}" "${BASE}/scripts" -type f -exec cksum {} + | sort)"
+    [ "$before" = "$after" ]
+}
+@test "doctor --mode docker encaminha para suap-deploy.sh check" {
+    export SUAP_DEPLOY_DIR="${TD}/inexistente"
+    run "$BIN" doctor --mode docker
+    assert_failure 1
+    assert_output --partial "suap-deploy.sh check reportou falhas"
+}

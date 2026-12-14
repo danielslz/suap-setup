@@ -37,6 +37,9 @@ else
     "1|Configurar ambiente de desenvolvimento"
     "2|Configurar ambiente de produção"
     "8|Atualizar SUAP (produção)"
+    "16|Diagnosticar VM (doctor)"
+    "17|Configurar VM (.env: papel, caminhos, parâmetros)"
+    "18|Adotar VM existente (confs/runners do Supervisor)"
     "#|Serviços (no host)"
     "3|Instalar Redis"
     "4|Instalar Nginx"
@@ -209,6 +212,9 @@ case "${INTERNAL_CHOICE}" in
   13) TARGET_SCRIPT="${SCRIPT_DIR}/docker/arcane-setup.sh" ;;
   14) TARGET_SCRIPT="${SCRIPT_DIR}/docker/haproxy-setup.sh" ;;
   15) TARGET_SCRIPT="${SCRIPT_DIR}/docker/arcane-agent-setup.sh" ;;
+  16) TARGET_SCRIPT="${SCRIPT_DIR}/lib/cmd-doctor.sh" ;;
+  17) TARGET_SCRIPT="${SCRIPT_DIR}/lib/cmd-configure.sh" ;;
+  18) TARGET_SCRIPT="${SCRIPT_DIR}/lib/cmd-adopt.sh" ;;
 esac
 
 # Verificar existência do script antes de executar

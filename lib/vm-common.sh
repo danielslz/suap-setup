@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# lib/vm-common.sh - Funções compartilhadas para gerenciar VMs de produção
+# (doctor, configure, update, adopt). Deve ser carregado com `source`.
+# Requer lib/common.sh já carregado (msg_*).
+
+SUAP_VALID_ROLES="app celery app+celery nginx redis"
+
+# suap_role_valid(role): retorna 0 se o papel é conhecido.
+suap_role_valid() {
+  case "${1:-}" in
+    app | celery | app+celery | nginx | redis) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# suap_role_programs(role): programas do Supervisor do papel (um por linha).
+suap_role_programs() {
+  case "${1:-}" in
+    app) echo "suap" ;;
+    celery) printf '%s\n' celery_worker celery_beat celery_flower ;;
+    app+celery) printf '%s\n' suap celery_worker celery_beat celery_flower ;;
+    *) return 0 ;;
+  esac
+}
+
+# mask_secret(valor): imprime **** para valores não vazios.
+mask_secret() {
+  if [ -n "${1:-}" ]; then
+    echo "****"
+  fi
+}
+
+# mask_url(url): oculta a senha em esquemas ://user:senha@host.
+mask_url() {
+  printf '%s\n' "${1:-}" | sed -E 's#(://[^:/@]*):[^@/]*@#\1:****@#'
+}
+
+# env_set_var(arquivo, CHAVE, VALOR)
+# Substitui a linha CHAVE=... ou acrescenta ao final; preserva o resto do arquivo.
+# Cria uma cópia .bak-<timestamp> uma vez por execução e aplica chmod 600.
+env_set_var() {
+  local file="${1}" key="${2}" value="${3}"
+  local tmp found=0 line
+  if [ -f "${file}" ] && [ -z "${SUAP_ENV_BACKUP_DONE:-}" ]; then
+    cp -p "${file}" "${file}.bak-$(date +%Y%m%d%H%M%S)"
+    SUAP_ENV_BACKUP_DONE=1
+  fi
+  if [ ! -f "${file}" ]; then
+    : > "${file}"
+    SUAP_ENV_BACKUP_DONE=1 # arquivo novo: nada a copiar
+  fi
+  tmp="$(mktemp "${file}.XXXXXX")"
+  while IFS= read -r line || [ -n "${line}" ]; do
+    if [ "${line%%=*}" = "${key}" ] && [[ "${line}" == *=* ]]; then
+      if [ "${found}" = "0" ]; then
+        printf '%s=%s\n' "${key}" "${value}" >> "${tmp}"
+        found=1
+      fi
+    else
+      printf '%s\n' "${line}" >> "${tmp}"
+    fi
+  done < "${file}"
+  [ "${found}" = "1" ] || printf '%s=%s\n' "${key}" "${value}" >> "${tmp}"
+  chmod 600 "${tmp}"
+  mv "${tmp}" "${file}"
+}
+
+# render_supervisor_conf(arquivo-conf, base_dir, suap_dir)
+# Imprime o .conf do projeto com os mesmos seds do suap-prod.sh.
+render_supervisor_conf() {
+  local src="${1}" base="${2}" suap="${3}"
+  sed -e "s|/opt/scripts|${base}/scripts|g" \
+    -e "s|/opt/suap|${suap}|g" \
+    -e "s|/opt/logs|${base}/logs|g" "${src}"
+}
+
+# detect_pkg_manager(venv_dir): ecoa uv | pip | vazio.
+# SUAP_PYTHON_PKG tem prioridade; senão, pyvenv.cfg com "uv =" indica uv.
+detect_pkg_manager() {
+  local venv="${1:-}"
+  case "${SUAP_PYTHON_PKG:-}" in
+    pip | uv)
+      echo "${SUAP_PYTHON_PKG}"
+      return 0
+      ;;
+  esac
+  if [ -f "${venv}/pyvenv.cfg" ] && grep -Eq '^[[:space:]]*uv[[:space:]]*=' "${venv}/pyvenv.cfg"; then
+    echo "uv"
+  elif [ -x "${venv}/bin/pip" ] || [ -x "${venv}/bin/python" ]; then
+    echo "pip"
+  fi
+}
+
+# ask_yes_no(pergunta, padrão[s|n]): retorna 0 para sim. Sem tty usa o padrão.
+ask_yes_no() {
+  local prompt="${1}" def="${2:-n}" ans
+  if [ ! -t 0 ]; then
+    [ "${def}" = "s" ]
+    return
+  fi
+  read -r -p "${prompt} [${def}]: " ans
+  ans="${ans:-${def}}"
+  case "${ans}" in
+    s | S | y | Y | sim | yes) return 0 ;;
+    *) return 1 ;;
+  esac
+}

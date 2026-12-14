@@ -1,0 +1,113 @@
+#!/usr/bin/env bats
+# tests/unit/test_adopt.bats - lib/cmd-adopt.sh (adoção de VM existente)
+setup() {
+    load '../test_helper/common-setup'
+    export TERM=xterm
+    unset SUAP_NODE_ROLE SUAP_SETUP_DRY_RUN
+    TD="$(mktemp -d)"
+    export SUAP_SETUP_ENV_FILE="$TD/.env"
+    export SUAP_SETUP_CONFIG_DIR="$TD/config"
+    export SUAP_SETUP_STATE_DIR="$TD/state"
+    export SUAP_SETUP_NO_SUDO=1
+    export SUAP_SUPERVISOR_CONF_DIR="$TD/conf.d"
+    BASE="$TD/app"
+    mkdir -p "$SUAP_SUPERVISOR_CONF_DIR" "$TD/stubs"
+    printf 'BASE_DIR=%s\nSUAP_DIR=%s/suap\nSUAP_NODE_ROLE=app\nSEGREDO=abc123\n' "$BASE" "$BASE" > "$SUAP_SETUP_ENV_FILE"
+    printf '#!/bin/sh\necho "supervisorctl $*" >> "%s/calls.log"\n' "$TD" > "$TD/stubs/supervisorctl"
+    for c in apt-get dnf pacman uv pip; do
+        printf '#!/bin/sh\necho "%s $*" >> "%s/calls.log"\n' "$c" "$TD" > "$TD/stubs/$c"
+    done
+    chmod +x "$TD"/stubs/*
+    export PATH="$TD/stubs:$PATH"
+    CMD="${PROJECT_ROOT}/lib/cmd-adopt.sh"
+}
+teardown() { rm -rf "$TD"; }
+@test "--help sai 0 e lista as opções" {
+    run bash "$CMD" --help
+    assert_success
+    assert_output --partial "--dry-run"
+    assert_output --partial "--no-doctor"
+}
+@test "opção desconhecida sai 1" {
+    run bash "$CMD" --xpto
+    assert_failure 1
+}
+@test "sem papel: erro" {
+    printf 'BASE_DIR=%s\n' "$BASE" > "$SUAP_SETUP_ENV_FILE"
+    run bash "$CMD" --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "Papel não definido"
+}
+@test "papel nginx não usa supervisor" {
+    run bash "$CMD" --role nginx --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "doctor"
+}
+@test "instala somente os arquivos do papel app" {
+    run bash "$CMD" --yes --no-doctor
+    assert_success
+    [ -f "$SUAP_SUPERVISOR_CONF_DIR/suap.conf" ]
+    [ ! -f "$SUAP_SUPERVISOR_CONF_DIR/celery_worker.conf" ]
+    [ -x "$BASE/scripts/run_suap.sh" ]
+    [ ! -f "$BASE/scripts/run_celery_worker.sh" ]
+    grep -q "command = $BASE/scripts/run_suap.sh" "$SUAP_SUPERVISOR_CONF_DIR/suap.conf"
+    grep -q "directory = $BASE/suap/" "$SUAP_SUPERVISOR_CONF_DIR/suap.conf"
+    grep -q 'SEGREDO=abc123' "$BASE/.env"
+    [ "$(stat -c %a "$BASE/.env")" = "600" ]
+    grep -q "supervisorctl reread" "$TD/calls.log"
+    grep -q "supervisorctl update" "$TD/calls.log"
+}
+@test "papel celery instala os 3 programas celery" {
+    run bash "$CMD" --role celery --yes --no-doctor
+    assert_success
+    for p in celery_worker celery_beat celery_flower; do
+        [ -f "$SUAP_SUPERVISOR_CONF_DIR/$p.conf" ]
+        [ -x "$BASE/scripts/run_$p.sh" ]
+    done
+    [ ! -f "$SUAP_SUPERVISOR_CONF_DIR/suap.conf" ]
+}
+@test "segunda execução não altera nada nem cria backup" {
+    run bash "$CMD" --yes --no-doctor
+    assert_success
+    rm -f "$TD/calls.log"
+    run bash "$CMD" --yes --no-doctor
+    assert_success
+    assert_output --partial "já está igual"
+    [ ! -f "$TD/calls.log" ]
+    [ ! -d "$SUAP_SETUP_STATE_DIR/adopt-backups" ]
+}
+@test "arquivo diferente é salvo em adopt-backups antes de substituir" {
+    echo "conf manual" > "$SUAP_SUPERVISOR_CONF_DIR/suap.conf"
+    run bash "$CMD" --yes --no-doctor
+    assert_success
+    local b
+    b="$(ls -d "$SUAP_SETUP_STATE_DIR"/adopt-backups/*)"
+    [ "$(cat "$b/suap.conf")" = "conf manual" ]
+    assert_output --partial "adopt-backups"
+    grep -q "command = $BASE/scripts/run_suap.sh" "$SUAP_SUPERVISOR_CONF_DIR/suap.conf"
+}
+@test "--dry-run não altera nada" {
+    echo "conf manual" > "$SUAP_SUPERVISOR_CONF_DIR/suap.conf"
+    run bash "$CMD" --dry-run --no-doctor
+    assert_success
+    assert_output --partial "DRY-RUN"
+    [ "$(cat "$SUAP_SUPERVISOR_CONF_DIR/suap.conf")" = "conf manual" ]
+    [ ! -e "$BASE" ]
+    [ ! -d "$SUAP_SETUP_STATE_DIR/adopt-backups" ]
+    [ ! -f "$TD/calls.log" ]
+}
+@test "não instala pacotes nem toca em SUAP_DIR e venv" {
+    mkdir -p "$BASE/suap" "$BASE/venv"
+    echo x > "$BASE/suap/arquivo"
+    run bash "$CMD" --yes --no-doctor
+    assert_success
+    ! grep -Eq "apt-get|dnf|pacman|uv |pip " "$TD/calls.log"
+    [ "$(cat "$BASE/suap/arquivo")" = "x" ]
+    [ -z "$(ls -A "$BASE/venv")" ]
+}
+@test "doctor roda antes e depois por padrão" {
+    run bash "$CMD" --yes
+    assert_success
+    assert_output --partial "doctor (antes)"
+    assert_output --partial "doctor (depois)"
+}

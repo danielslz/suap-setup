@@ -117,3 +117,19 @@ teardown() {
     assert_output --partial "SUAP_GIT_URL"
     assert_output --partial "= https://git.example.com/suap.git"
 }
+
+@test "_write_env preserva as variáveis de gerenciamento de VM quando definidas" {
+    local td; td="$(mktemp -d)"
+    run bash -c 'source "$1"; SUAP_NODE_ROLE=celery SUAP_PYTHON_PKG=pip SUAP_UPDATE_MIGRATE=no _write_env "$2" > /dev/null; cat "$2"' _ "${COMMON_SH}" "${td}/.env"
+    assert_output --partial "SUAP_NODE_ROLE=celery"
+    assert_output --partial "SUAP_PYTHON_PKG=pip"
+    assert_output --partial "SUAP_UPDATE_MIGRATE=no"
+    refute_output --partial "SUAP_NODE_MODE"
+    rm -rf "$td"
+}
+@test "_write_env sem variáveis de VM não as grava" {
+    local td; td="$(mktemp -d)"
+    run bash -c 'source "$1"; unset SUAP_NODE_ROLE; _write_env "$2" > /dev/null; cat "$2"' _ "${COMMON_SH}" "${td}/.env"
+    refute_output --partial "SUAP_NODE_"
+    rm -rf "$td"
+}

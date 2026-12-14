@@ -1,0 +1,10 @@
+upstream suap_server {
+    server 10.0.0.11:8000;
+    server 10.0.0.12:8000;
+}
+server {
+    listen 80;
+    server_name suap.exemplo.invalid;
+    location /static { alias /srv/app/suap/static/; }
+    location /media { alias /srv/app/suap/media/; }
+}

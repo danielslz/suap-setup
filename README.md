@@ -67,8 +67,11 @@ suap-setup menu
 | Comando | Descrição | Script equivalente |
 |---|---|---|
 | `suap-setup menu` | Menu interativo | `bash setup.sh` |
-| `suap-setup host <dev\|prod\|update\|redis\|nginx\|postgres>` | Ambiente no host; escolhe `deb`, `rpm`, `arch` ou `macos` conforme a distribuição | `bash <distro>/suap-dev.sh`, `suap-prod.sh`, `suap-update.sh`, `install-*.sh` |
+| `suap-setup host <dev\|prod\|update\|adopt\|redis\|nginx\|postgres>` | Ambiente no host; escolhe `deb`, `rpm`, `arch` ou `macos` conforme a distribuição | `bash <distro>/suap-dev.sh`, `suap-prod.sh`, `suap-update.sh`, `install-*.sh` |
 | `suap-setup docker <dev\|prod\|install>` | Via Docker: SUAP dev, SUAP prod (suap_deploy) e instalação do Docker | `docker/dev/docker-setup.sh`, `docker/prod/docker-setup.sh`, `docker/install-docker.sh` |
+| `suap-setup doctor [--role R] [--mode native\|docker] [--no-fetch]` | Diagnóstico somente leitura de uma VM (OK/WARN/FAIL; sai com 1 se houver FAIL) | `lib/cmd-doctor.sh` |
+| `suap-setup configure [--detect] [--yes] [--role R] [--mode M] [--dry-run]` | Assistente reexecutável do `.env` da VM; `--detect` pré-preenche a partir do Supervisor, runners, Nginx e Redis existentes | `lib/cmd-configure.sh` |
+| `suap-setup host adopt [--role R] [--dry-run] [--yes]` | Adota uma VM já configurada à mão: instala só os `.conf` do Supervisor e os `run_*.sh` do papel, com backup | `lib/cmd-adopt.sh` |
 | `suap-setup stack <redis\|postgres\|dockhand\|arcane\|arcane-agent\|haproxy\|minio>` | Stacks Docker de apoio | `docker/<nome>-setup.sh` |
 | `suap-setup deploy <comando…>` | Opera o suap_deploy sem trocar de pasta (`help` lista os comandos) | `docker/prod/suap-deploy.sh` |
 | `suap-setup node configure [opções]` | Configura o papel de um nó (multi-servidor) | `docker/prod/configure-node.sh` |
@@ -87,6 +90,10 @@ suap-setup stack haproxy                   # balanceador para os nós do suap_de
 suap-setup deploy update --migrate         # atualiza o suap_deploy e roda migrate
 suap-setup revert redis                    # reverte o Redis Docker
 suap-setup revert host dev                 # reverte o ambiente de desenvolvimento do host
+suap-setup configure --detect              # monta o .env da VM a partir da configuração existente
+suap-setup doctor                          # verifica se a VM está saudável (papel lido do .env)
+suap-setup host adopt --role app --dry-run # mostra o que seria instalado no Supervisor
+suap-setup host update --dry-run           # mostra o que a atualização faria
 ```
 > Os comandos individuais exigem que o `.env` já exista. Se não existir, o script encerra com erro orientando a executar `suap-setup menu` primeiro.
 ### Atualização do suap-setup (`self-update`)
@@ -288,19 +295,29 @@ Os scripts de produção (requerem root) realizam:
 
 Os scripts de atualização (`deb/suap-update.sh`, `rpm/suap-update.sh`, `arch/suap-update.sh`) automatizam o processo de atualização do SUAP em servidores de produção:
 
-1. Parar todos os serviços do Supervisor
-2. Atualizar código-fonte (`git pull`)
-3. Atualizar dependências Python via UV (`uv sync --group prod` ou `uv pip install`)
-4. Executar `migrate` (opcional, pergunta ao usuário)
-5. Executar `collectstatic` (opcional, pergunta ao usuário)
-6. Executar `sync_permissions` (opcional, pergunta ao usuário)
-7. Garantir UID/GID 33 do `www-data` (compatibilidade com suap_deploy)
-8. Corrigir permissões dos diretórios (`chown www-data`)
-9. Reiniciar serviços do Supervisor
-10. Exibir status e resumo das ações realizadas
+1. Parar os serviços do Supervisor do papel da VM (ou todos, se o papel não estiver definido)
+2. Atualizar código-fonte (`git pull`, ou `git fetch` + checkout de `--ref <tag|branch>`), gravando o commit anterior para rollback
+3. Atualizar dependências Python com o gerenciador já usado pelo venv: **pip** por padrão (`requirements/production.txt`); **uv** só quando `SUAP_PYTHON_PKG=uv` ou quando o venv foi criado pelo uv. O script nunca troca o gerenciador sozinho
+4. `migrate` e `collectstatic` (somente no papel `app`; pergunta ou segue a flag/`SUAP_UPDATE_*`)
+5. `sync_permissions` (opcional)
+6. Garantir UID/GID 33 do `www-data` e corrigir permissões (`chown www-data`)
+7. Reiniciar os serviços do Supervisor
+8. Exibir status, resumo e o `git log` do que mudou, e rodar o `doctor` (use `--no-doctor` para pular)
 
-> **Rollback automático em falhas:** Se o `git pull` ou a instalação de dependências falhar, os serviços são reiniciados automaticamente antes do script encerrar com erro.
+Flags: `--yes`, `--migrate`/`--no-migrate`, `--collectstatic`/`--no-collectstatic`, `--sync-permissions`/`--no-sync-permissions`, `--ref`, `--rollback`, `--dry-run`, `--no-doctor`. Ordem de resolução de cada etapa: flag > `SUAP_UPDATE_MIGRATE`/`SUAP_UPDATE_COLLECTSTATIC`/`SUAP_UPDATE_SYNC_PERMISSIONS` no `.env` > pergunta.
 
+> **Rollback automático em falhas:** Se o `git pull` ou a instalação de dependências falhar, o código volta ao commit anterior e os serviços são reiniciados antes do script encerrar com erro. `suap-setup host update --rollback` volta ao commit salvo na última atualização.
+> **Produção sem surpresas:** `--dry-run` mostra tudo o que seria feito sem alterar nada.
+## Gerenciando VMs existentes (`configure`, `doctor`, `host adopt`)
+Para VMs de produção configuradas manualmente (Ubuntu e demais distros suportadas), o fluxo recomendado em cada VM é:
+```bash
+sudo suap-setup configure --detect   # monta o .env lendo Supervisor, run_*.sh, Nginx e Redis existentes (somente leitura)
+sudo suap-setup doctor               # confere a VM; nada é alterado
+sudo suap-setup host adopt --role app --dry-run   # (opcional) padroniza os .conf/runners do Supervisor
+sudo suap-setup host update --dry-run
+sudo suap-setup host update --yes
+```
+O papel da VM (`app`, `celery`, `app+celery`, `nginx`, `redis`) fica em `SUAP_NODE_ROLE` e o modo (`native` ou `docker`) em `SUAP_NODE_MODE` no `.env` de cada VM. `nginx` e `redis` têm apenas o `doctor`. Segredos detectados (senha do Redis, `CELERY_FLOWER_AUTH`) são mascarados na tela.
 ## Docker
 
 ### Arquitetura de Delegação

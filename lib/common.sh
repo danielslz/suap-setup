@@ -103,6 +103,7 @@ EOF
 #   14 (haproxy):      nenhuma
 #   15 (arcane agent): nenhuma
 #   12 (postgres docker): nenhuma
+#   16 (doctor), 17 (configure), 18 (adopt): nenhuma
 #   13 (arcane): nenhuma
 ensure_env_for_option() {
   local env_path="${1}"
@@ -110,7 +111,7 @@ ensure_env_for_option() {
 
   # Opções que não precisam de variáveis
   case "${option}" in
-    3|4|7|8|9|11|12|13|14|15) return 0 ;;
+    3|4|7|8|9|11|12|13|14|15|16|17|18) return 0 ;;
   esac
 
   # Carregar variáveis existentes (se .env já existe)
@@ -505,6 +506,19 @@ _write_env() {
       echo "# URL do repositório Git do suap-minio"
       printf 'SUAP_MINIO_GIT_URL=%s\n' "${SUAP_MINIO_GIT_URL:-}"
     fi
+    # Gerenciamento de VMs: só gravar se definidas (suap-setup configure)
+    local _vm_k _vm_header_done=""
+    for _vm_k in SUAP_NODE_MODE SUAP_NODE_ROLE SUAP_PYTHON_PKG SUAP_GIT_BRANCH SUAP_REQUIREMENTS_FILE \
+      SUAP_UPDATE_MIGRATE SUAP_UPDATE_COLLECTSTATIC SUAP_UPDATE_SYNC_PERMISSIONS; do
+      if [ -n "${!_vm_k:-}" ]; then
+        if [ -z "${_vm_header_done}" ]; then
+          echo ""
+          echo "# --- Gerenciamento de VMs (suap-setup configure) ---"
+          _vm_header_done=1
+        fi
+        printf '%s=%s\n' "${_vm_k}" "${!_vm_k}"
+      fi
+    done
   } > "${env_path}"
 
   echo ""

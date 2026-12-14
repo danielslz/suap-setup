@@ -242,6 +242,9 @@ O `suap-setup` é um único ponto de entrada que apenas roteia para os scripts e
 | `revert docker <alvo>` | `docker/dev/docker-setup-revert.sh`, `docker/prod/docker-setup-revert.sh`, `docker/install-docker-revert.sh` |
 | `revert stack <nome>` | `docker/<nome>-revert.sh` |
 | `revert <nome>` | `docker/<nome>-revert.sh` para `redis`, `postgres`, `dockhand`, `arcane`, `arcane-agent`, `haproxy`, `minio` |
+| `doctor …` | `lib/cmd-doctor.sh …` |
+| `configure …` | `lib/cmd-configure.sh …` |
+| `host adopt …` | `lib/cmd-adopt.sh …` |
 | `config path` | imprime o `.env` e o diretório de estado resolvidos (2 linhas) |
 | `config migrate …` | `lib/cmd-config.sh migrate …` |
 | `self-update …` | `lib/cmd-self-update.sh …` |
@@ -725,7 +728,7 @@ comandos Django e reinício dos serviços.
 - Acesso root (o script usa `exec sudo` se necessário)
 - `.env` configurado com variáveis de produção (BASE_DIR, SUAP_DIR, VENV_DIR)
 - Ambiente de produção já instalado via `suap-prod.sh`
-- UV instalado (detecta em `~/.cargo/bin`, `~/.local/bin`, `/root/.cargo/bin`, `/root/.local/bin`)
+- pip/virtualenv (padrão) ou UV (somente com `SUAP_PYTHON_PKG=uv` ou venv criado pelo uv; detecta em `~/.cargo/bin`, `~/.local/bin`, `/root/.cargo/bin`, `/root/.local/bin`)
 
 ### Etapas Passo a Passo
 
@@ -855,6 +858,14 @@ Resumo das ações realizadas:
   ✓ Serviços reiniciados
 ```
 
+### Implementação compartilhada, papéis e rollback
+Os três `suap-update.sh` são wrappers finos: definem `DISTRO_TYPE` e chamam `suap_update_main` de `lib/update-common.sh`. A atualização descrita nas etapas acima passou a ter:
+- **Flags** `--yes`, `--migrate|--no-migrate`, `--collectstatic|--no-collectstatic`, `--sync-permissions|--no-sync-permissions`, `--ref`, `--rollback`, `--dry-run`, `--no-doctor`. Cada etapa opcional resolve: flag > `SUAP_UPDATE_MIGRATE|COLLECTSTATIC|SYNC_PERMISSIONS` > pergunta.
+- **Gerenciador Python:** `SUAP_PYTHON_PKG` (`pip` ou `uv`); sem a variável, detecta pelo venv (pip por padrão). Nunca troca o gerenciador sozinho.
+- **Papel (`SUAP_NODE_ROLE`):** define os programas do Supervisor afetados (`suap_role_programs` em `lib/vm-common.sh`); só `app` roda `migrate` e `collectstatic`. Sem papel, o comportamento anterior (`stop all`/`start all`) é mantido.
+- **Rollback:** o commit anterior é gravado no diretório de estado antes da atualização; falha em `git pull`/dependências restaura o código e religa os serviços; `--rollback` restaura o commit salvo.
+- **Pós-atualização:** `git log` do intervalo e execução do `doctor`.
+
 ### Diferenças entre Distribuições
 
 | Aspecto | Debian | RPM | Arch |
@@ -862,6 +873,40 @@ Resumo das ações realizadas:
 | DISTRO_TYPE | `deb` | `rpm` | `arch` |
 | Serviço Supervisor | `supervisor` | `supervisord` | `supervisord` |
 | Restante do fluxo | Idêntico | Idêntico | Idêntico |
+
+---
+
+## Gerenciamento de VMs existentes: `doctor`, `configure` e `host adopt`
+**Arquivos:** `lib/cmd-doctor.sh`, `lib/cmd-configure.sh`, `lib/cmd-adopt.sh`, `lib/vm-common.sh`, `lib/vm-detect.sh`, `lib/update-common.sh`
+
+### Variáveis do `.env`
+| Variável | Significado |
+|---|---|
+| `SUAP_NODE_ROLE` | Papel da VM: `app`, `celery`, `app+celery`, `nginx` ou `redis` |
+| `SUAP_NODE_MODE` | `native` (Supervisor) ou `docker` |
+| `SUAP_PYTHON_PKG` | `pip` ou `uv` (padrão: o detectado no venv) |
+| `SUAP_UPDATE_MIGRATE`, `SUAP_UPDATE_COLLECTSTATIC`, `SUAP_UPDATE_SYNC_PERMISSIONS` | Padrões das etapas opcionais do update |
+| `SUAP_SUPERVISOR_CONF_DIR` | Sobrescreve o diretório de `.conf` do Supervisor (testes e layouts atípicos) |
+| `SUAP_DETECT_ROOT` | Prefixo de raiz usado pela detecção (testes) |
+
+### `doctor`
+Somente leitura; imprime `[OK]`, `[WARN]` ou `[FAIL]` e sai com código 1 se houver ao menos um FAIL. O único efeito colateral é o `git fetch` (desligável com `--no-fetch`). Verificações:
+- **Comuns:** distro, `.env` legível, caminhos, `SUAP_DIR` como repositório git, branch, commits atrás do remoto, venv e versão do Python (pip ou uv, sem exigir uv), dono `www-data`, UID/GID 33, `settings.py` e `.env` do SUAP, `wkhtmltopdf`.
+- **app:** programa `suap` RUNNING, `run_suap.sh` executável, gunicorn na porta 8000, PostgreSQL, migrations pendentes.
+- **celery:** `celery_worker`, `celery_beat` e `celery_flower` RUNNING, Flower sem `admin:admin`, Redis com AUTH (`redis://:SENHA@host`).
+- **nginx:** `nginx -t`, upstreams e resposta dos nós.
+- **redis:** resposta, senha e endereço de escuta.
+- **Adoção:** diff entre `.conf`/`run_*.sh` instalados e os do projeto; detecção de gunicorn/celery sob systemd.
+- **docker:** encaminha para `suap-setup deploy check`.
+
+### `configure`
+Assistente reexecutável. Valor padrão de cada pergunta: `.env` atual > detectado > padrão interno. `--detect` lê, sem alterar, as configurações do Supervisor, os `run_*.sh`, o Nginx, o Redis, units do systemd e o `.env`/`settings.py` do SUAP (`lib/vm-detect.sh`), indicando a origem de cada valor. `--yes` aceita os padrões, `--dry-run` mostra o resultado sem gravar. Segredos são mascarados (`mask_secret`, `mask_url`).
+
+### `host adopt`
+Instala apenas os `.conf` e `run_*.sh` dos programas do papel, copia o `.env` central para `${BASE_DIR}/.env` (modo 600) e executa `supervisorctl reread/update` só se algum `.conf` mudou. Arquivos diferentes vão para `<estado>/adopt-backups/<data>/`; reexecutar sem diferenças não cria backup nem chama o Supervisor. Não instala pacotes e não toca no código nem no venv. Roda o `doctor` antes e depois (`--no-doctor` pula).
+
+### Testes
+`tests/unit/test_doctor.bats`, `test_configure.bats`, `test_adopt.bats`, `test_update.bats`, `test_vm_common.bats`, `test_vm_detect.bats`, `tests/smoke/test_doctor.bats`, `test_adopt.bats`, `test_update_wrappers.bats` e fixtures fictícias em `tests/fixtures/`. Usam stubs de `supervisorctl`, `git` e rede.
 
 ---
 

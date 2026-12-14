@@ -33,6 +33,7 @@
   - [10.4. VM de Tarefas Assíncronas (Celery)](#104-vm-de-tarefas-assíncronas-celery)
 - [11. Atualização nativa](#11-atualização-nativa)
   - [11.1. Executando a atualização](#111-executando-a-atualização)
+  - [11.2. Adotando VMs configuradas manualmente](#112-adotando-vms-configuradas-manualmente)
 - [Parte B — Docker (suap_deploy)](#parte-b--docker-suap_deploy)
 - [12. Visão geral da rota Docker](#12-visão-geral-da-rota-docker)
   - [12.1. O que é o suap_deploy](#121-o-que-é-o-suap_deploy)
@@ -464,17 +465,28 @@ sudo suap-setup host update   # detecta a distribuição
 
 Fluxo executado automaticamente:
 
-1. Para todos os serviços do Supervisor;
-2. Atualiza o código-fonte (`git pull`);
-3. Atualiza dependências Python via `uv`;
-4. Pergunta ao operador se deseja rodar `migrate`;
-5. Pergunta se deseja rodar `collectstatic`;
-6. Pergunta se deseja rodar `sync_permissions`;
-7. Corrige permissões dos diretórios (`chown www-data`);
-8. Reinicia os serviços do Supervisor;
-9. Exibe status e resumo das ações realizadas.
+1. Para os serviços do Supervisor do papel da VM (`SUAP_NODE_ROLE`);
+2. Atualiza o código-fonte (`git pull` ou `--ref <tag|branch>`), guardando o commit anterior;
+3. Atualiza dependências Python com o gerenciador do venv: `pip` por padrão, `uv` só se configurado (`SUAP_PYTHON_PKG=uv`);
+4. Roda `migrate` e `collectstatic` (apenas no papel `app`) e, opcionalmente, `sync_permissions`, conforme flags, `SUAP_UPDATE_*` ou pergunta;
+5. Corrige permissões dos diretórios (`chown www-data`);
+6. Reinicia os serviços do Supervisor;
+7. Exibe status, resumo, o `git log` do que mudou e roda o `doctor`.
 
-> **Rollback automático:** se o `git pull` ou a instalação de dependências falhar, os serviços são reiniciados automaticamente na versão anterior antes do script encerrar com erro.
+Flags: `--yes`, `--migrate|--no-migrate`, `--collectstatic|--no-collectstatic`, `--sync-permissions|--no-sync-permissions`, `--ref`, `--rollback`, `--dry-run`, `--no-doctor`. Em produção, comece sempre por `suap-setup host update --dry-run`.
+
+> **Rollback:** se o `git pull` ou a instalação de dependências falhar, o código volta ao commit anterior e os serviços são reiniciados antes do script encerrar com erro. Para desfazer uma atualização concluída, use `suap-setup host update --rollback` (restaura o commit salvo; não desfaz migrations de banco).
+
+### 11.2. Adotando VMs configuradas manualmente
+
+Para VMs já em produção, sem reinstalar nada (uma VM por vez, começando pela de menor risco):
+
+1. `suap-setup configure --detect`: monta o `.env` da VM lendo Supervisor, `run_*.sh`, Nginx e Redis existentes; confirme cada valor. O papel (`app`, `celery`, `app+celery`, `nginx`, `redis`) e o modo ficam em `SUAP_NODE_ROLE` e `SUAP_NODE_MODE`.
+2. `suap-setup doctor`: diagnóstico somente leitura; mostra divergências em relação aos `.conf` e runners do projeto.
+3. `suap-setup host adopt --role <papel> --dry-run` e depois sem `--dry-run`: instala apenas os `.conf` do Supervisor e os `run_*.sh` do papel, com backup dos arquivos substituídos. Opcional: se os seus já funcionam, pode manter os atuais.
+4. `suap-setup host update --dry-run` e `suap-setup host update`.
+
+As VMs `nginx` e `redis` usam apenas `configure` e `doctor`. O beat e o Flower devem existir em uma única VM. Detalhes técnicos em [TECHNICAL.md](TECHNICAL.md).
 
 Em ambientes com múltiplos nós, aplique **um nó por vez** e consulte a política de atualização (seção 22).
 
@@ -1725,7 +1737,8 @@ Procedimentos por rota: seção 11 (nativa) e seção 17 (Docker).
 
 **Rota nativa**
 
-- [ ] Script de atualização (`suap-update.sh`) testado em homologação.
+- [ ] Script de atualização (`suap-setup host update`) testado em homologação, com `--dry-run` e `--rollback` conhecidos pela equipe.
+- [ ] `suap-setup doctor` sem FAIL em cada VM (app, celery, nginx e redis).
 
 **Rota Docker**
 
