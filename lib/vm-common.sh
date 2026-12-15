@@ -111,6 +111,52 @@ pip_supports_groups() {
   [ "${maj}" -gt 25 ] || { [ "${maj}" -eq 25 ] && [ "${min}" -ge 1 ]; }
 }
 
+# git_ssh_prepare(interativo): prepara o acesso SSH ao git sem nunca guardar a senha da chave.
+#   SUAP_GIT_SSH_KEY: caminho da chave privada (opcional; legível pelo root).
+#   interativo=1: com SUAP_GIT_SSH_KEY, inicia um ssh-agent temporário e roda ssh-add, que pede a
+#                 senha da chave no terminal uma única vez; o agente é encerrado ao sair (git_ssh_cleanup).
+#   interativo=0: nunca pergunta nada (BatchMode); só funciona se a chave não tem senha ou já está em um agente.
+# Sem SUAP_GIT_SSH_KEY no modo interativo, o ssh usa as chaves/agente padrão e pede a senha no terminal.
+_GIT_AGENT_PID=""
+git_ssh_prepare() {
+  local interactive="${1:-0}" key="${SUAP_GIT_SSH_KEY:-}" cmd
+  if [ -n "${key}" ] && [ ! -r "${key}" ]; then
+    msg_error "SUAP_GIT_SSH_KEY não legível: ${key}"
+    return 1
+  fi
+  if [ "${interactive}" != "1" ]; then
+    export GIT_TERMINAL_PROMPT=0
+    cmd="ssh -o BatchMode=yes"
+    [ -n "${key}" ] && cmd="${cmd} -i ${key} -o IdentitiesOnly=yes"
+    export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-${cmd}}"
+    return 0
+  fi
+  [ -n "${key}" ] || return 0
+  if ! command -v ssh-agent > /dev/null 2>&1 || ! command -v ssh-add > /dev/null 2>&1; then
+    msg_error "ssh-agent/ssh-add não encontrados (instale o openssh-client)."
+    return 1
+  fi
+  if [ ! -t 0 ] && [ -z "${SSH_ASKPASS:-}" ]; then
+    msg_error "A chave SSH (${key}) pode exigir senha, mas não há terminal. Rode em um terminal interativo."
+    return 1
+  fi
+  eval "$(ssh-agent -s)" > /dev/null
+  _GIT_AGENT_PID="${SSH_AGENT_PID:-}"
+  msg_action "Informe a senha da chave SSH (usada só nesta execução): ${key}"
+  if ! ssh-add "${key}"; then
+    git_ssh_cleanup
+    msg_error "Não foi possível carregar a chave SSH ${key}."
+    return 1
+  fi
+  export GIT_SSH_COMMAND="ssh -i ${key} -o IdentitiesOnly=yes"
+}
+git_ssh_cleanup() {
+  if [ -n "${_GIT_AGENT_PID}" ]; then
+    kill "${_GIT_AGENT_PID}" > /dev/null 2>&1 || true
+    _GIT_AGENT_PID=""
+  fi
+}
+
 # ask_yes_no(pergunta, padrão[s|n]): retorna 0 para sim. Sem tty usa o padrão.
 ask_yes_no() {
   local prompt="${1}" def="${2:-n}" ans

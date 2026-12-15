@@ -886,6 +886,8 @@ Os três `suap-update.sh` são wrappers finos: definem `DISTRO_TYPE` e chamam `s
 | `SUAP_NODE_MODE` | `native` (Supervisor) ou `docker` |
 | `SUAP_PYTHON_PKG` | `pip` ou `uv` (padrão: o detectado no venv) |
 | `SUAP_UPDATE_MIGRATE`, `SUAP_UPDATE_COLLECTSTATIC`, `SUAP_UPDATE_SYNC_PERMISSIONS` | Padrões das etapas opcionais do update |
+| `SUAP_GIT_SSH_KEY` | Caminho da chave SSH do git. Com senha: o update inicia um `ssh-agent` temporário e `ssh-add` pede a senha uma vez no terminal; a senha nunca é gravada. O doctor nunca pergunta (BatchMode), salvo com `--ask-key` |
+| `SUAP_PIP_GROUP` | Grupo de `[dependency-groups]` usado em `pip install . --group` (padrão `prod`) |
 | `SUAP_SUPERVISOR_CONF_DIR` | Sobrescreve o diretório de `.conf` do Supervisor (testes e layouts atípicos) |
 | `SUAP_DETECT_ROOT` | Prefixo de raiz usado pela detecção (testes) |
 

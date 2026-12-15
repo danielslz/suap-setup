@@ -347,6 +347,11 @@ suap_update_main() {
     do_sync=no
   fi
 
+  if [ "${_UPD_DRY}" != "1" ]; then
+    # Antes de parar qualquer serviço: se a chave SSH tem senha, ela é pedida agora (uma vez).
+    trap git_ssh_cleanup EXIT
+    git_ssh_prepare 1 || exit 1
+  fi
   _UPD_OLD="$(git rev-parse HEAD)"
   _UPD_OLD_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
   _upd_save_state "${_UPD_OLD}" "${_UPD_OLD_BRANCH}"

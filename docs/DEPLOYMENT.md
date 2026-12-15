@@ -486,6 +486,8 @@ Para VMs já em produção, sem reinstalar nada (uma VM por vez, começando pela
 3. `suap-setup host adopt --role <papel> --dry-run` e depois sem `--dry-run`: instala apenas os `.conf` do Supervisor e os `run_*.sh` do papel, com backup dos arquivos substituídos. Opcional: se os seus já funcionam, pode manter os atuais.
 4. `suap-setup host update --dry-run` e `suap-setup host update`.
 
+**Chave SSH com senha:** defina `SUAP_GIT_SSH_KEY=/caminho/da/chave` no `.env` (o `configure` pergunta). O `host update` pede a senha uma vez, em terminal, usando um `ssh-agent` temporário encerrado ao final; a senha não é gravada. O `doctor` não pergunta por padrão: use `suap-setup doctor --ask-key` para o `git fetch`. Sem terminal (cron, CI), use uma deploy key somente leitura sem senha.
+
 As VMs `nginx` e `redis` usam apenas `configure` e `doctor`. O beat e o Flower devem existir em uma única VM. Detalhes técnicos em [TECHNICAL.md](TECHNICAL.md).
 
 Em ambientes com múltiplos nós, aplique **um nó por vez** e consulte a política de atualização (seção 22).

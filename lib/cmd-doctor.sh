@@ -23,6 +23,7 @@ usage() {
   echo "Uso: suap-setup doctor [opções]"
   echo "  --role R           app | celery | app+celery | nginx | redis (padrão: SUAP_NODE_ROLE do .env)"
   echo "  --mode M           native | docker (padrão: SUAP_NODE_MODE do .env, ou native)"
+  echo "  --ask-key          Pede a senha da chave SSH (SUAP_GIT_SSH_KEY) para o git fetch; sem isso o doctor nunca pergunta"
   echo "  --no-fetch         Não executa 'git fetch' (único efeito colateral do doctor:"
   echo "                     atualiza as referências remotas do repositório do SUAP)"
   echo "  -h, --help         Mostra esta ajuda"
@@ -90,10 +91,11 @@ _doc_common() {
 
 # _doc_fetch(cmd...): roda o fetch e, se falhar, mostra a 1ª linha do erro (sem segredos de URL).
 _doc_fetch() {
-  local err
+  local err hint=""
   if err="$("$@" 2>&1 < /dev/null)"; then return 0; fi
+  [ "${ASK_KEY:-0}" = "1" ] || hint=" Chave com senha? Use --ask-key (ou SUAP_GIT_SSH_KEY no .env)."
   err="$(printf '%s' "${err}" | head -n 1 | sed -E 's#(://)[^@/ ]*@#\1***@#')"
-  _warn "git fetch falhou (rede/credenciais? o doctor usa o usuário atual: ${USER:-$(id -un)}): ${err:-sem detalhes}"
+  _warn "git fetch falhou (rede/credenciais? o doctor usa o usuário atual: ${USER:-$(id -un)}): ${err:-sem detalhes}.${hint}"
 }
 _doc_git() {
   _section "Código do SUAP (${DOC_SUAP_DIR})"
@@ -124,6 +126,8 @@ _doc_git() {
   fi
   if [ "${NO_FETCH}" = "1" ]; then
     _warn "git fetch ignorado (--no-fetch): a contagem de commits pendentes pode estar desatualizada"
+  elif ! git_ssh_prepare "${ASK_KEY}"; then
+    _warn "git fetch não executado (chave SSH indisponível)"
   elif command -v timeout > /dev/null 2>&1; then
     _doc_fetch timeout 30 git -C "${DOC_SUAP_DIR}" fetch --quiet
   else
@@ -376,7 +380,7 @@ _doc_docker() {
 }
 
 doctor_main() {
-  ROLE="" MODE="" NO_FETCH=0
+  ROLE="" MODE="" NO_FETCH=0 ASK_KEY=0
   local arg_role="" arg_mode=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -391,6 +395,7 @@ doctor_main() {
         shift
         ;;
       --no-fetch) NO_FETCH=1 ;;
+      --ask-key) ASK_KEY=1 ;;
       -h | --help)
         usage
         exit 0
@@ -425,6 +430,9 @@ doctor_main() {
   DOC_GIT_BRANCH="$(_doc_env_get "${ENV_FILE}" SUAP_GIT_BRANCH)"
   SUAP_PYTHON_PKG="${SUAP_PYTHON_PKG:-$(_doc_env_get "${ENV_FILE}" SUAP_PYTHON_PKG)}"
   SUAP_REQUIREMENTS_FILE="${SUAP_REQUIREMENTS_FILE:-$(_doc_env_get "${ENV_FILE}" SUAP_REQUIREMENTS_FILE)}"
+  SUAP_PIP_GROUP="${SUAP_PIP_GROUP:-$(_doc_env_get "${ENV_FILE}" SUAP_PIP_GROUP)}"
+  SUAP_GIT_SSH_KEY="${SUAP_GIT_SSH_KEY:-$(_doc_env_get "${ENV_FILE}" SUAP_GIT_SSH_KEY)}"
+  trap git_ssh_cleanup EXIT
 
   echo "${GREEN}=== suap-setup doctor (modo: ${MODE}) ===${NO_COLOR}"
   _doc_common

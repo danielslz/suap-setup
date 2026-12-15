@@ -100,6 +100,7 @@ app
 /srv/x/venv
 https://gitlab.exemplo.com/org/suap.git
 main
+/root/.ssh/id_suap
 4
 2
 uv
@@ -110,6 +111,7 @@ EOF
     assert_success
     grep -q '^SUAP_NODE_ROLE=app$' "$TD/x.env"
     grep -q '^BASE_DIR=/srv/x$' "$TD/x.env"
+    grep -q '^SUAP_GIT_SSH_KEY=/root/.ssh/id_suap$' "$TD/x.env"
     grep -q '^SUAP_GIT_BRANCH=main$' "$TD/x.env"
     grep -q '^SUAP_PYTHON_PKG=uv$' "$TD/x.env"
     grep -q '^SUAP_UPDATE_COLLECTSTATIC=no$' "$TD/x.env"

@@ -100,3 +100,42 @@ NOVA=y"
         assert_failure
     done
 }
+@test "git_ssh_prepare modo não interativo: BatchMode, sem prompt e sem agente" {
+    unset GIT_SSH_COMMAND SUAP_GIT_SSH_KEY
+    git_ssh_prepare 0
+    [ "$GIT_TERMINAL_PROMPT" = "0" ]
+    [ "$GIT_SSH_COMMAND" = "ssh -o BatchMode=yes" ]
+}
+@test "git_ssh_prepare modo não interativo com chave: usa -i e IdentitiesOnly" {
+    unset GIT_SSH_COMMAND
+    : > "$TD/chave"
+    SUAP_GIT_SSH_KEY="$TD/chave" git_ssh_prepare 0
+    [[ "$GIT_SSH_COMMAND" == *"-i $TD/chave"*"IdentitiesOnly=yes"* ]]
+}
+@test "git_ssh_prepare: chave inexistente falha" {
+    SUAP_GIT_SSH_KEY="$TD/nao-existe" run git_ssh_prepare 0
+    assert_failure
+    assert_output --partial "não legível"
+}
+@test "git_ssh_prepare interativo sem SUAP_GIT_SSH_KEY: não faz nada" {
+    unset GIT_SSH_COMMAND SUAP_GIT_SSH_KEY
+    git_ssh_prepare 1
+    [ -z "${GIT_SSH_COMMAND:-}" ]
+}
+@test "git_ssh_prepare interativo com chave: ssh-agent + ssh-add e limpeza" {
+    mkdir -p "$TD/bin"
+    printf '#!/bin/sh\necho "SSH_AGENT_PID=99999; export SSH_AGENT_PID;"\n' > "$TD/bin/ssh-agent"
+    printf '#!/bin/sh\necho "$@" > "%s/added"\n' "$TD" > "$TD/bin/ssh-add"
+    chmod +x "$TD/bin/"*
+    : > "$TD/chave"
+    PATH="$TD/bin:$PATH"
+    SUAP_GIT_SSH_KEY="$TD/chave"
+    git_ssh_prepare 1 < /dev/null || true
+    # sem tty o preparo recusa; com SSH_ASKPASS definido segue
+    SSH_ASKPASS=/bin/true git_ssh_prepare 1 < /dev/null
+    grep -q "$TD/chave" "$TD/added"
+    [[ "$GIT_SSH_COMMAND" == *"-i $TD/chave"* ]]
+    [ "$_GIT_AGENT_PID" = "99999" ]
+    git_ssh_cleanup
+    [ -z "$_GIT_AGENT_PID" ]
+}

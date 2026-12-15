@@ -508,7 +508,7 @@ _write_env() {
     fi
     # Gerenciamento de VMs: só gravar se definidas (suap-setup configure)
     local _vm_k _vm_header_done=""
-    for _vm_k in SUAP_NODE_MODE SUAP_NODE_ROLE SUAP_PYTHON_PKG SUAP_GIT_BRANCH SUAP_REQUIREMENTS_FILE \
+    for _vm_k in SUAP_NODE_MODE SUAP_NODE_ROLE SUAP_PYTHON_PKG SUAP_GIT_BRANCH SUAP_GIT_SSH_KEY SUAP_PIP_GROUP SUAP_REQUIREMENTS_FILE \
       SUAP_UPDATE_MIGRATE SUAP_UPDATE_COLLECTSTATIC SUAP_UPDATE_SYNC_PERMISSIONS; do
       if [ -n "${!_vm_k:-}" ]; then
         if [ -z "${_vm_header_done}" ]; then

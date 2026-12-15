@@ -251,6 +251,7 @@ configure_main() {
   _cfg_ask VENV_DIR "Diretório do virtualenv (VENV_DIR)" '${SUAP_DIR}/.venv'
   _cfg_ask SUAP_GIT_URL "URL do repositório Git do SUAP" ""
   _cfg_ask SUAP_GIT_BRANCH "Branch do Git" ""
+  _cfg_ask SUAP_GIT_SSH_KEY "Chave SSH privada para o git (vazio = padrão do usuário; a senha é pedida a cada execução, nunca gravada)" ""
 
   # Parâmetros por papel
   case "${role}" in
