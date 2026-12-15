@@ -33,6 +33,7 @@ S
     # python do venv: registra e falha se pip install pedido com PIP_FAIL
     cat > "$BASE_DIR/venv/bin/python" <<'S'
 #!/bin/bash
+[ "$*" != "-m pip --version" ] || { echo "pip ${PIP_VERSION:-25.2} from /x (python 3.12)"; exit 0; }
 echo "python $*" >> "$CALLS"
 [ -z "${PIP_FAIL:-}" ] || [ "$1 $2" != "-m pip" ] || exit 1
 exit 0
@@ -179,4 +180,36 @@ envset() { printf '%s\n' "$@" >> "$SUAP_SETUP_ENV_FILE"; }
     assert_output --partial "DRY-RUN: supervisorctl stop suap"
     ! grep -Eq '^(supervisorctl|uv|chown) |^git (pull|reset|checkout|fetch)|python ' "$CALLS"
     [ ! -e "$TD/state/update-rollback" ]
+}
+@test "pip com pyproject.toml e grupo prod: pip install . --group prod" {
+    rm "$BASE_DIR/suap/requirements/production.txt"
+    printf '[project]\nname = "suap"\n\n[dependency-groups]\nprod = ["gunicorn"]\n' > "$BASE_DIR/suap/pyproject.toml"
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -q "python -m pip install . --group prod" "$CALLS"
+    ! grep -q '^uv ' "$CALLS"
+}
+@test "pip com pyproject.toml: SUAP_PIP_GROUP muda o grupo" {
+    rm "$BASE_DIR/suap/requirements/production.txt"
+    printf '[dependency-groups]\nproducao = ["gunicorn"]\n' > "$BASE_DIR/suap/pyproject.toml"
+    envset SUAP_PIP_GROUP=producao
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -q "pip install . --group producao" "$CALLS"
+}
+@test "pip com pyproject.toml e pip antigo: erro claro antes de parar serviços" {
+    rm "$BASE_DIR/suap/requirements/production.txt"
+    printf '[dependency-groups]\nprod = ["gunicorn"]\n' > "$BASE_DIR/suap/pyproject.toml"
+    PIP_VERSION=24.0 run bash "$W" --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "25.1"
+    ! grep -q 'supervisorctl stop' "$CALLS"
+}
+@test "pip com pyproject.toml e --dry-run: só mostra o comando" {
+    rm "$BASE_DIR/suap/requirements/production.txt"
+    printf '[dependency-groups]\nprod = ["gunicorn"]\n' > "$BASE_DIR/suap/pyproject.toml"
+    run bash "$W" --yes --no-doctor --dry-run
+    assert_success
+    assert_output --partial "DRY-RUN: $BASE_DIR/venv/bin/python -m pip install . --group prod"
+    ! grep -q "pip install" "$CALLS"
 }

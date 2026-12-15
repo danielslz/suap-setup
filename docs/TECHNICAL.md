@@ -861,7 +861,7 @@ Resumo das ações realizadas:
 ### Implementação compartilhada, papéis e rollback
 Os três `suap-update.sh` são wrappers finos: definem `DISTRO_TYPE` e chamam `suap_update_main` de `lib/update-common.sh`. A atualização descrita nas etapas acima passou a ter:
 - **Flags** `--yes`, `--migrate|--no-migrate`, `--collectstatic|--no-collectstatic`, `--sync-permissions|--no-sync-permissions`, `--ref`, `--rollback`, `--dry-run`, `--no-doctor`. Cada etapa opcional resolve: flag > `SUAP_UPDATE_MIGRATE|COLLECTSTATIC|SYNC_PERMISSIONS` > pergunta.
-- **Gerenciador Python:** `SUAP_PYTHON_PKG` (`pip` ou `uv`); sem a variável, detecta pelo venv (pip por padrão). Nunca troca o gerenciador sozinho.
+- **Gerenciador Python:** `SUAP_PYTHON_PKG` (`pip` ou `uv`); com pip, `pip install . --group <SUAP_PIP_GROUP, padrão prod>` quando o `pyproject.toml` declara o grupo (pip >= 25.1), senão `-r` no arquivo de requisitos (`SUAP_REQUIREMENTS_FILE` ou `requirements/production.txt`, `prod.txt`, `requirements.txt`); sem a variável, detecta pelo venv (pip por padrão). Nunca troca o gerenciador sozinho.
 - **Papel (`SUAP_NODE_ROLE`):** define os programas do Supervisor afetados (`suap_role_programs` em `lib/vm-common.sh`); só `app` roda `migrate` e `collectstatic`. Sem papel, o comportamento anterior (`stop all`/`start all`) é mantido.
 - **Rollback:** o commit anterior é gravado no diretório de estado antes da atualização; falha em `git pull`/dependências restaura o código e religa os serviços; `--rollback` restaura o commit salvo.
 - **Pós-atualização:** `git log` do intervalo e execução do `doctor`.
@@ -893,7 +893,7 @@ Os três `suap-update.sh` são wrappers finos: definem `DISTRO_TYPE` e chamam `s
 Somente leitura; imprime `[OK]`, `[WARN]` ou `[FAIL]` e sai com código 1 se houver ao menos um FAIL. O único efeito colateral é o `git fetch` (desligável com `--no-fetch`). Verificações:
 - **Comuns:** distro, `.env` legível, caminhos, `SUAP_DIR` como repositório git, branch, commits atrás do remoto, venv e versão do Python (pip ou uv, sem exigir uv), dono `www-data`, UID/GID 33, `settings.py` e `.env` do SUAP, `wkhtmltopdf`.
 - **app:** programa `suap` RUNNING, `run_suap.sh` executável, gunicorn na porta 8000, PostgreSQL, migrations pendentes.
-- **celery:** `celery_worker`, `celery_beat` e `celery_flower` RUNNING, Flower sem `admin:admin`, Redis com AUTH (`redis://:SENHA@host`).
+- **celery:** `celery` no venv e pacote `flower` importável (Flower é o subcomando `celery flower`, não um executável); `celery_worker`, `celery_beat` e `celery_flower` RUNNING, Flower sem `admin:admin`, Redis com AUTH (`redis://:SENHA@host`).
 - **nginx:** `nginx -t`, upstreams e resposta dos nós.
 - **redis:** resposta, senha e endereço de escuta.
 - **Adoção:** diff entre `.conf`/`run_*.sh` instalados e os do projeto; detecção de gunicorn/celery sob systemd.

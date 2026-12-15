@@ -467,7 +467,7 @@ Fluxo executado automaticamente:
 
 1. Para os serviços do Supervisor do papel da VM (`SUAP_NODE_ROLE`);
 2. Atualiza o código-fonte (`git pull` ou `--ref <tag|branch>`), guardando o commit anterior;
-3. Atualiza dependências Python com o gerenciador do venv: `pip` por padrão, `uv` só se configurado (`SUAP_PYTHON_PKG=uv`);
+3. Atualiza dependências Python com o gerenciador do venv: `pip` por padrão (`pip install . --group prod` se o `pyproject.toml` tiver o grupo, com pip >= 25.1; senão `requirements/production.txt`), `uv` só se configurado (`SUAP_PYTHON_PKG=uv`);
 4. Roda `migrate` e `collectstatic` (apenas no papel `app`) e, opcionalmente, `sync_permissions`, conforme flags, `SUAP_UPDATE_*` ou pergunta;
 5. Corrige permissões dos diretórios (`chown www-data`);
 6. Reinicia os serviços do Supervisor;

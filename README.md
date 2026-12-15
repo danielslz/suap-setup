@@ -297,7 +297,7 @@ Os scripts de atualização (`deb/suap-update.sh`, `rpm/suap-update.sh`, `arch/s
 
 1. Parar os serviços do Supervisor do papel da VM (ou todos, se o papel não estiver definido)
 2. Atualizar código-fonte (`git pull`, ou `git fetch` + checkout de `--ref <tag|branch>`), gravando o commit anterior para rollback
-3. Atualizar dependências Python com o gerenciador já usado pelo venv: **pip** por padrão (`requirements/production.txt`); **uv** só quando `SUAP_PYTHON_PKG=uv` ou quando o venv foi criado pelo uv. O script nunca troca o gerenciador sozinho
+3. Atualizar dependências Python com o gerenciador já usado pelo venv: **pip** por padrão (`pip install . --group prod` quando o `pyproject.toml` tem o grupo em `[dependency-groups]`, exige pip >= 25.1; senão `requirements/production.txt`); **uv** só quando `SUAP_PYTHON_PKG=uv` ou quando o venv foi criado pelo uv. O script nunca troca o gerenciador sozinho
 4. `migrate` e `collectstatic` (somente no papel `app`; pergunta ou segue a flag/`SUAP_UPDATE_*`)
 5. `sync_permissions` (opcional)
 6. Garantir UID/GID 33 do `www-data` e corrigir permissões (`chown www-data`)

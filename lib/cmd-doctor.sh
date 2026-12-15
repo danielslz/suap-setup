@@ -88,6 +88,13 @@ _doc_common() {
   fi
 }
 
+# _doc_fetch(cmd...): roda o fetch e, se falhar, mostra a 1ª linha do erro (sem segredos de URL).
+_doc_fetch() {
+  local err
+  if err="$("$@" 2>&1 < /dev/null)"; then return 0; fi
+  err="$(printf '%s' "${err}" | head -n 1 | sed -E 's#(://)[^@/ ]*@#\1***@#')"
+  _warn "git fetch falhou (rede/credenciais? o doctor usa o usuário atual: ${USER:-$(id -un)}): ${err:-sem detalhes}"
+}
 _doc_git() {
   _section "Código do SUAP (${DOC_SUAP_DIR})"
   if [ ! -d "${DOC_SUAP_DIR}" ]; then
@@ -118,9 +125,9 @@ _doc_git() {
   if [ "${NO_FETCH}" = "1" ]; then
     _warn "git fetch ignorado (--no-fetch): a contagem de commits pendentes pode estar desatualizada"
   elif command -v timeout > /dev/null 2>&1; then
-    timeout 30 git -C "${DOC_SUAP_DIR}" fetch --quiet > /dev/null 2>&1 || _warn "git fetch falhou (rede/credenciais?)"
+    _doc_fetch timeout 30 git -C "${DOC_SUAP_DIR}" fetch --quiet
   else
-    git -C "${DOC_SUAP_DIR}" fetch --quiet > /dev/null 2>&1 || _warn "git fetch falhou (rede/credenciais?)"
+    _doc_fetch git -C "${DOC_SUAP_DIR}" fetch --quiet
   fi
   local behind
   if behind="$(git -C "${DOC_SUAP_DIR}" rev-list --count 'HEAD..@{u}' 2> /dev/null)"; then
@@ -155,7 +162,15 @@ _doc_python() {
     *) _warn "Gerenciador de pacotes não identificado" ;;
   esac
   if [ "${pkg}" != "uv" ]; then
-    local f="" c
+    local f="" c grp="${SUAP_PIP_GROUP:-prod}"
+    if pyproject_has_group "${DOC_SUAP_DIR}" "${grp}"; then
+      if pip_supports_groups "${DOC_VENV_DIR}/bin/python"; then
+        _ok "Dependências: pyproject.toml (pip install . --group ${grp})"
+      else
+        _warn "pyproject.toml usa grupo '${grp}', mas o pip do venv é anterior à 25.1 (atualize: python -m pip install -U pip)"
+      fi
+      return 0
+    fi
     for c in "${SUAP_REQUIREMENTS_FILE:-}" requirements/production.txt requirements/prod.txt requirements.txt; do
       [ -n "${c}" ] || continue
       case "${c}" in /*) [ -f "${c}" ] && f="${c}" ;; *) [ -f "${DOC_SUAP_DIR}/${c}" ] && f="${DOC_SUAP_DIR}/${c}" ;; esac
@@ -261,13 +276,17 @@ _doc_app() {
 _doc_celery() {
   _section "Celery"
   local b
-  for b in celery flower; do
-    if [ -x "${DOC_VENV_DIR}/bin/${b}" ]; then
-      _ok "${b} instalado no virtualenv"
-    else
-      _fail "${b} não encontrado em ${DOC_VENV_DIR}/bin"
-    fi
-  done
+  if [ -x "${DOC_VENV_DIR}/bin/celery" ]; then
+    _ok "celery instalado no virtualenv"
+  else
+    _fail "celery não encontrado em ${DOC_VENV_DIR}/bin"
+  fi
+  # Flower é um subcomando do celery ('celery flower'), não um executável próprio.
+  if "${DOC_VENV_DIR}/bin/python" -c 'import flower' > /dev/null 2>&1; then
+    _ok "flower instalado no virtualenv (celery flower)"
+  else
+    _fail "pacote flower não instalado no virtualenv (${DOC_VENV_DIR})"
+  fi
   local broker hp host port
   broker="$(_doc_env_get "${ENV_FILE}" CELERY_BROKER_URL)"
   if [ -z "${broker}" ]; then

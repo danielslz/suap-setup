@@ -72,3 +72,31 @@ NOVA=y"
     run ask_yes_no "Continuar?" n < /dev/null
     assert_failure
 }
+@test "pyproject_has_group: encontra o grupo só em [dependency-groups]" {
+    printf '[project]\nprod = 1\n\n[dependency-groups]\ndev = ["x"]\nprod = ["y"]\n' > "$TD/pyproject.toml"
+    run pyproject_has_group "$TD" prod
+    assert_success
+    run pyproject_has_group "$TD" dev
+    assert_success
+    run pyproject_has_group "$TD" outro
+    assert_failure
+}
+@test "pyproject_has_group: ignora chave fora de [dependency-groups] e arquivo ausente" {
+    printf '[project]\nprod = 1\n' > "$TD/pyproject.toml"
+    run pyproject_has_group "$TD" prod
+    assert_failure
+    run pyproject_has_group "$TD/nada" prod
+    assert_failure
+}
+@test "pip_supports_groups: 25.1 em diante" {
+    for v in "25.1 0" "25.2 0" "26.0 0"; do
+        printf '#!/bin/sh\necho "pip %s from /x (python 3.12)"\n' "${v% *}" > "$TD/py"; chmod +x "$TD/py"
+        run pip_supports_groups "$TD/py"
+        assert_success
+    done
+    for v in 25.0.1 24.3 22.0.2; do
+        printf '#!/bin/sh\necho "pip %s from /x (python 3.12)"\n' "$v" > "$TD/py"
+        run pip_supports_groups "$TD/py"
+        assert_failure
+    done
+}

@@ -91,6 +91,26 @@ detect_pkg_manager() {
   fi
 }
 
+# pyproject_has_group(suap_dir, grupo): 0 se o pyproject.toml declara o grupo em [dependency-groups].
+pyproject_has_group() {
+  local f="${1:-}/pyproject.toml" g="${2:-prod}"
+  [ -f "${f}" ] || return 1
+  awk -v g="${g}" '
+    /^\[/ { in_dg = ($0 == "[dependency-groups]"); next }
+    in_dg && $0 ~ "^[[:space:]]*\"?" g "\"?[[:space:]]*=" { found = 1 }
+    END { exit found ? 0 : 1 }' "${f}"
+}
+
+# pip_supports_groups(python): 0 se o pip do venv é >= 25.1 (suporta --group).
+pip_supports_groups() {
+  local v maj min
+  v="$("${1:-python3}" -m pip --version 2> /dev/null | sed -E 's/^pip ([0-9]+)\.([0-9]+).*/\1 \2/')"
+  maj="${v%% *}"
+  min="${v##* }"
+  case "${maj}${min}" in '' | *[!0-9]*) return 1 ;; esac
+  [ "${maj}" -gt 25 ] || { [ "${maj}" -eq 25 ] && [ "${min}" -ge 1 ]; }
+}
+
 # ask_yes_no(pergunta, padrão[s|n]): retorna 0 para sim. Sem tty usa o padrão.
 ask_yes_no() {
   local prompt="${1}" def="${2:-n}" ans

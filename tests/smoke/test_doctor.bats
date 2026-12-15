@@ -107,3 +107,23 @@ teardown() { rm -rf "$TD"; }
     assert_failure 1
     assert_output --partial "suap-deploy.sh check reportou falhas"
 }
+@test "doctor: flower é verificado como pacote Python (import flower), não como executável" {
+    rm -f "${BASE}/venv/bin/flower"
+    run "$BIN" doctor --role celery --no-fetch
+    assert_output --partial "flower instalado no virtualenv"
+    refute_output --partial "flower não encontrado"
+}
+@test "doctor: pacote flower ausente é FAIL" {
+    printf '#!/bin/sh\n[ "$1" = "-c" ] && case "$2" in *flower*) exit 1;; esac\necho 3.10.12\n' > "${BASE}/venv/bin/python"
+    run "$BIN" doctor --role celery --no-fetch
+    assert_failure 1
+    assert_output --partial "pacote flower não instalado"
+}
+@test "doctor: pyproject.toml com grupo prod dispensa requirements (pip novo)" {
+    rm -f "${BASE}/suap/requirements.txt"
+    printf '[dependency-groups]\nprod = ["gunicorn"]\n' > "${BASE}/suap/pyproject.toml"
+    printf '#!/bin/sh\n[ "$1 $2" = "-m pip" ] && { echo "pip 25.2 from /x (python 3.12)"; exit 0; }\necho 3.12.0\n' > "${BASE}/venv/bin/python"
+    run "$BIN" doctor --role celery --no-fetch
+    assert_output --partial "pip install . --group prod"
+    refute_output --partial "Nenhum arquivo de requirements"
+}

@@ -132,6 +132,10 @@ _upd_requirements_file() {
     [ -f "${c}" ] && echo "${c}"
     return 0
   fi
+  # Projeto moderno (pyproject.toml com grupo): pip install . --group <grupo>; sem arquivo de requisitos.
+  if pyproject_has_group "${SUAP_DIR}" "${SUAP_PIP_GROUP:-prod}"; then
+    return 0
+  fi
   for c in requirements/production.txt requirements/prod.txt requirements.txt; do
     if [ -f "${SUAP_DIR}/${c}" ]; then
       echo "${SUAP_DIR}/${c}"
@@ -162,6 +166,9 @@ _upd_deps() {
     else
       _upd_do uv pip install --python "${VENV_DIR}/bin/python" -r "${_UPD_REQ}"
     fi
+  elif [ -z "${_UPD_REQ}" ]; then
+    # pyproject.toml com [dependency-groups]: pip install . --group <grupo> (pip >= 25.1)
+    (cd "${SUAP_DIR}" && _upd_do "${VENV_DIR}/bin/python" -m pip install . --group "${SUAP_PIP_GROUP:-prod}")
   else
     _upd_do "${VENV_DIR}/bin/python" -m pip install -r "${_UPD_REQ}"
   fi
@@ -306,9 +313,17 @@ suap_update_main() {
   fi
   _UPD_REQ="$(_upd_requirements_file)"
   if [ "${_UPD_PKG}" = "pip" ] && [ -z "${_UPD_REQ}" ]; then
-    msg_error "Nenhum arquivo de requisitos encontrado em ${SUAP_DIR} (requirements/production.txt, requirements/prod.txt, requirements.txt)."
-    msg_error "Sem uv não há como usar pyproject.toml; defina SUAP_REQUIREMENTS_FILE no .env."
-    exit 1
+    if pyproject_has_group "${SUAP_DIR}" "${SUAP_PIP_GROUP:-prod}"; then
+      if ! pip_supports_groups "${VENV_DIR}/bin/python"; then
+        msg_error "O pip do venv é anterior à 25.1 e não suporta 'pip install . --group ${SUAP_PIP_GROUP:-prod}'."
+        msg_error "Atualize com: ${VENV_DIR}/bin/python -m pip install -U pip"
+        exit 1
+      fi
+    else
+      msg_error "Nenhum arquivo de requisitos nem grupo '${SUAP_PIP_GROUP:-prod}' em pyproject.toml encontrado em ${SUAP_DIR}."
+      msg_error "Defina SUAP_REQUIREMENTS_FILE (ou SUAP_PIP_GROUP) no .env."
+      exit 1
+    fi
   fi
   if [ "${_UPD_PKG}" = "uv" ] && [ ! -f "${SUAP_DIR}/pyproject.toml" ] && [ -z "${_UPD_REQ}" ]; then
     msg_error "Não foi encontrado o pyproject.toml nem arquivo de requisitos em ${SUAP_DIR}"
