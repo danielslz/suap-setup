@@ -34,6 +34,7 @@
 - [11. Atualização nativa](#11-atualização-nativa)
   - [11.1. Executando a atualização](#111-executando-a-atualização)
   - [11.2. Adotando VMs configuradas manualmente](#112-adotando-vms-configuradas-manualmente)
+  - [11.3. Roteiro para um parque misto (exemplo)](#113-roteiro-para-um-parque-misto-exemplo)
 - [Parte B — Docker (suap_deploy)](#parte-b--docker-suap_deploy)
 - [12. Visão geral da rota Docker](#12-visão-geral-da-rota-docker)
   - [12.1. O que é o suap_deploy](#121-o-que-é-o-suap_deploy)
@@ -468,6 +469,7 @@ sudo suap-setup host update   # detecta a distribuição
 
 Fluxo executado automaticamente:
 
+0. Faz `git fetch`; se o código já está no commit do remoto, informa "já está atualizado" e **encerra sem tocar nos serviços** (`--force` executa o fluxo completo mesmo assim). Se o `fetch` falhar, sai com erro antes de parar qualquer coisa;
 1. Para os serviços do Supervisor do papel da VM (`SUAP_NODE_ROLE`);
 2. Atualiza o código-fonte (`git pull` ou `--ref <tag|branch>`), guardando o commit anterior;
 3. Atualiza dependências Python com o gerenciador do venv: `pip` por padrão (`pip install . --group prod` se o `pyproject.toml` tiver o grupo, com pip >= 25.1; senão `requirements/production.txt`), `uv` só se configurado (`SUAP_PYTHON_PKG=uv`);
@@ -476,7 +478,7 @@ Fluxo executado automaticamente:
 6. Reinicia os serviços do Supervisor. O `celery_flower` fica de fora, porque não carrega o código do SUAP; ele só reinicia se as dependências dele mudarem ou com `--restart-flower`;
 7. Exibe status, resumo, o `git log` do que mudou e roda o `doctor`.
 
-Flags: `--yes`, `--migrate|--no-migrate`, `--collectstatic|--no-collectstatic`, `--sync-permissions|--no-sync-permissions`, `--ref`, `--rollback`, `--dry-run`, `--no-doctor`. Em produção, comece sempre por `suap-setup host update --dry-run`.
+Flags: `--yes`, `--migrate|--no-migrate`, `--collectstatic|--no-collectstatic`, `--sync-permissions|--no-sync-permissions`, `--restart-flower`, `--no-hooks`, `--force`, `--ref`, `--rollback`, `--dry-run`, `--no-doctor`. Em produção, comece sempre por `suap-setup host update --dry-run`.
 
 > **Rollback:** se o `git pull` ou a instalação de dependências falhar, o código volta ao commit anterior e os serviços são reiniciados antes do script encerrar com erro. Para desfazer uma atualização concluída, use `suap-setup host update --rollback` (restaura o commit salvo; não desfaz migrations de banco).
 
@@ -494,6 +496,49 @@ Para VMs já em produção, sem reinstalar nada (uma VM por vez, começando pela
 As VMs `nginx` e `redis` usam apenas `configure` e `doctor`. O beat e o Flower devem existir em uma única VM. Detalhes técnicos em [TECHNICAL.md](TECHNICAL.md).
 
 Em ambientes com múltiplos nós, aplique **um nó por vez** e consulte a política de atualização (seção 22).
+
+### 11.3. Roteiro para um parque misto (exemplo)
+
+Parque de exemplo: duas VMs `app` (`app1` e `app2`, gunicorn), uma VM `celery` (worker, beat e Flower), uma VM `nginx` e uma VM `redis`, todas Ubuntu com Supervisor e acesso ao git por chave SSH com senha. Faça **uma VM por vez**, com as demais atendendo.
+
+**O que muda em cada VM** (no `/etc/suap-setup/.env` da própria VM; o `suap-setup configure` pergunta quase tudo):
+
+| VM | `SUAP_NODE_ROLE` | Variáveis específicas | Comandos |
+|---|---|---|---|
+| `app1` | `app` | `SUAP_UPDATE_MIGRATE=yes` (única VM que aplica as migrations); `SUAP_UPDATE_COLLECTSTATIC=yes` se ela gera PDFs | `configure`, `doctor`, `host update` |
+| `app2` | `app` | sem `SUAP_UPDATE_MIGRATE` (ou `no`) | `configure`, `doctor`, `host update` |
+| `celery` | `celery` | `SUAP_UPDATE_COLLECTSTATIC=yes` (relatórios PDF usam os estáticos); `CELERY_*` | `configure`, `doctor`, `host update` |
+| `nginx` | `nginx` | — | `configure`, `doctor` |
+| `redis` | `redis` | — | `configure`, `doctor` |
+
+Em todas as VMs com SUAP, defina `SUAP_GIT_SSH_KEY` (caminho da chave). Passos de cada VM:
+
+1. **Instalar ou atualizar o suap-setup:** `sudo suap-setup self-update` (primeira vez: instalador da seção "Instalação" do README).
+2. **Montar o `.env`:** `sudo suap-setup configure --detect`. Confira o que foi detectado, principalmente `VENV_DIR`, a fila (`CELERY_QUEUE`), `GUNICORN_WORKERS`/`GUNICORN_THREADS` e, no Celery, `CELERY_MAX_MEMORY_PER_CHILD`/`CELERY_MAX_TASKS_PER_CHILD`. Use `--dry-run` para ver o resultado sem gravar.
+3. **Diagnosticar:** `sudo suap-setup doctor --ask-key` (pede a senha da chave para o `git fetch`). Nas VMs `app`, acrescente `--check-db` para verificar o banco e as migrations pendentes. Os avisos de runners e `.conf` diferentes do modelo são esperados enquanto você usa os seus.
+4. **(Opcional) Padronizar o Supervisor:** `sudo suap-setup host adopt --dry-run`. Só adote depois de comparar o seu runner com o do projeto (`diff -u /opt/suap-setup/current/supervisor/run_<programa>.sh /opt/scripts/run_<programa>.sh`) e de conferir que o `.env` tem os valores que o seu runner fixa (workers, fila, broker, senha do Flower, venv). O `adopt` não é necessário para o update. Ele copia o `.env` para `${BASE_DIR}/.env` como `root:<grupo do usuário do Supervisor>` com modo 640, para os runners o lerem.
+5. **Atualizar:** `sudo suap-setup host update --dry-run` e depois `sudo suap-setup host update`. Se não houver commits novos, o update informa e não reinicia nada. A ordem sugerida é: primeiro a VM que roda o `migrate` (`app1`), depois a `celery` e a `app2`.
+6. **Verificar:** `suap-setup doctor` e `supervisorctl status`. Em caso de problema: `suap-setup host update --rollback` (não desfaz migrations).
+
+**Passos específicos do ambiente (hooks).** Etapas que não fazem parte do SUAP, como copiar os estáticos para um bucket S3 ou gravar o arquivo de versão, ficam em scripts seus, apontados no `.env`. O script precisa ser executável, pertencer ao root e não ser gravável por grupo/outros, porque roda como root; o update valida isso antes de parar qualquer serviço.
+
+- `SUAP_UPDATE_POST_COLLECTSTATIC_HOOK`: roda logo depois do collectstatic. Exemplo (valores fictícios) para copiar os estáticos:
+  ```bash
+  #!/bin/bash
+  set -euo pipefail
+  cd "${SUAP_DIR}/static"
+  aws s3 sync . s3://bucket-exemplo-estaticos/
+  ```
+- `SUAP_UPDATE_POST_CODE_HOOK`: roda depois do `git pull` e das dependências, antes do `migrate`, em qualquer papel. Exemplo para gravar a tag mais recente em um arquivo de versão (o arquivo deve estar no `.gitignore` do SUAP; se estiver versionado, o update o deixa modificado e atrapalha o `--rollback`):
+  ```bash
+  #!/bin/bash
+  set -euo pipefail
+  cd "${SUAP_DIR}"
+  git describe --tags --abbrev=0 > versao.txt
+  chown www-data:www-data versao.txt
+  ```
+
+Os hooks recebem as variáveis do `.env` e `SUAP_UPDATE_ROLE`, `SUAP_UPDATE_OLD_COMMIT` e `SUAP_UPDATE_NEW_COMMIT`. Se um hook falhar, o update se comporta como na falha do `migrate`: com `--yes` restaura o código e religa os serviços. `--no-hooks` os desliga e `--dry-run` só os mostra.
 
 ---
 
