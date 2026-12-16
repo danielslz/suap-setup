@@ -139,3 +139,23 @@ NOVA=y"
     git_ssh_cleanup
     [ -z "$_GIT_AGENT_PID" ]
 }
+@test "env_expand_value (common.sh): sem eval, ${VAR}, \$HOME e aspas" {
+    source "${COMMON_SH}"
+    BASE_X=/srv/b
+    [ "$(env_expand_value '${BASE_X}/suap')" = "/srv/b/suap" ]
+    [ "$(env_expand_value '$HOME/p')" = "$HOME/p" ]
+    [ "$(env_expand_value '~/p')" = "$HOME/p" ]
+    [ "$(env_expand_value '"abc"')" = "abc" ]
+    [ "$(env_expand_value "'\${BASE_X}'")" = '${BASE_X}' ]
+    [ "$(env_expand_value 'a;touch '"$TD"'/X;b')" = "a;touch $TD/X;b" ]
+    [ ! -e "$TD/X" ]
+    [ "$(env_expand_value 'p&$x`id`')" = 'p&$x`id`' ]
+}
+@test "load_env_file: valor com ; e \$() não executa comando" {
+    source "${COMMON_SH}"
+    printf 'SEGREDO_X=a;touch %s/Y;$(touch %s/Z)\nOUTRO=${SEGREDO_X}-ok\n' "$TD" "$TD" > "$TD/e.env"
+    load_env_file "$TD/e.env"
+    [ ! -e "$TD/Y" ]
+    [ ! -e "$TD/Z" ]
+    [[ "$OUTRO" == *"-ok" ]]
+}

@@ -61,6 +61,12 @@ vm_detect_supervisor() {
   return 0
 }
 
+# _vd_default(arquivo, VAR): valor padrão em linhas não comentadas do tipo
+#   X=${VAR:-valor}  ou  : "${VAR:=valor}"   (aspas opcionais em volta do valor)
+_vd_default() {
+  grep -vE '^[[:space:]]*#' "$1" 2> /dev/null \
+    | sed -nE "s/.*\\\$\{$2:[-=][\"']?([^\"'}]+)[\"']?\}.*/\1/p" | head -n 1 || true
+}
 # vm_detect_runners(base_dir): parâmetros dos run_*.sh instalados.
 vm_detect_runners() {
   local base="${1}" r f v
@@ -96,8 +102,11 @@ vm_detect_runners() {
   if [ -f "${f}" ]; then
     v="$(grep -oE -- '--basic[-_]auth=[^ "]+' "${f}" | head -n 1 | cut -d= -f2-)"
     [ -n "${v}" ] && [ "${v#\$}" = "${v}" ] && _vd_emit "CELERY_FLOWER_AUTH" "${v}" "${f}" 1
-    v="$(grep -oE -- '(-b|--broker)[ =][a-z]+://[^ "]+' "${f}" | head -n 1 | sed -E 's/^(-b|--broker)[ =]//')"
+    v="$(grep -oE -- '(-b|--broker)[ =][a-z]+://[^ "]+' "${f}" | head -n 1 | sed -E 's/^(-b|--broker)[ =]//' || true)"
+    [ -n "${v}" ] || v="$(_vd_default "${f}" CELERY_BROKER_URL)"
     [ -n "${v}" ] && _vd_emit "CELERY_BROKER_URL" "${v}" "${f}" 1
+    [ -n "$(_vd_default "${f}" CELERY_FLOWER_AUTH)" ] && [ -z "$(grep -oE -- '--basic[-_]auth=[^ "$]+' "${f}" | head -n 1 || true)" ] \
+      && _vd_emit "CELERY_FLOWER_AUTH" "$(_vd_default "${f}" CELERY_FLOWER_AUTH)" "${f}" 1
   fi
   return 0
 }

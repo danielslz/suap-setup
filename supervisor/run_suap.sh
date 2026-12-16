@@ -7,12 +7,32 @@ BASE_DIR="$(dirname "$RUNNER_DIR")"
 
 # Carregar variáveis centralizadas do .env (copiado pelo script de produção)
 ENV_FILE="${BASE_DIR}/.env"
+# Expande o valor de uma linha do .env SEM eval (não executa nada do conteúdo):
+# remove aspas externas (aspas simples = literal), expande ${NOME} de variáveis já definidas, $HOME e ~/ inicial.
+_env_expand() {
+  local v="$1" name val pre post n=0
+  case "$v" in
+    \'*\') v="${v#\'}"; printf '%s' "${v%\'}"; return 0 ;;
+    \"*\") v="${v#\"}"; v="${v%\"}" ;;
+  esac
+  case "$v" in "~/"*) v="${HOME}/${v#\~/}" ;; esac
+  v="${v//\$HOME/${HOME}}"
+  while [[ "$v" =~ \$\{([A-Za-z_][A-Za-z0-9_]*)\} ]] && [ "$n" -lt 20 ]; do
+    name="${BASH_REMATCH[1]}"
+    val="${!name:-}"
+    pre="${v%%"\${${name}}"*}"
+    post="${v#*"\${${name}}"}"
+    v="${pre}${val}${post}"
+    n=$((n + 1))
+  done
+  printf '%s' "$v"
+}
 if [ -f "$ENV_FILE" ]; then
   while IFS='=' read -r key value; do
     [[ -z "$key" || "$key" =~ ^[[:space:]]*# ]] && continue
-    key=$(echo "$key" | xargs)
-    value=$(eval echo "$value")
-    export "$key=$value"
+    key="${key//[[:space:]]/}"
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    export "$key=$(_env_expand "$value")"
   done < <(grep -v '^\s*#' "$ENV_FILE" | grep -v '^\s*$')
 fi
 

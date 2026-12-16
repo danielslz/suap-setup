@@ -20,3 +20,32 @@ teardown() { rm -rf "$TD"; }
     assert_success
     assert_output --partial "-Q geral,fila_exemplo --max-memory-per-child=1500000 --max-tasks-per-child=100 --events --pool=prefork"
 }
+@test "env_expand: valor com ; $() e crases NÃO executa nada" {
+    printf 'CELERY_FLOWER_AUTH=op:a;touch %s/PWNED;b$(touch %s/PWNED2)`touch %s/PWNED3`\nCELERY_QUEUE=geral,beat\n' "$TD" "$TD" "$TD" > "$TD/.env"
+    run bash "$TD/scripts/run_celery_worker.sh"
+    assert_success
+    [ ! -e "$TD/PWNED" ]
+    [ ! -e "$TD/PWNED2" ]
+    [ ! -e "$TD/PWNED3" ]
+}
+@test "env_expand: expande \${VAR} de linhas anteriores e preserva senha com $ & e espaços" {
+    cat > "$TD/.env" <<'IN'
+BASE=/srv/x
+CELERY_QUEUE=${BASE}/fila
+CELERY_EXTRA_ARGS=--hostname=a&b$c
+IN
+    run bash "$TD/scripts/run_celery_worker.sh"
+    assert_success
+    assert_output --partial "-Q /srv/x/fila"
+    assert_output --partial "--hostname=a&b$c"
+}
+@test "env_expand: aspas simples são literais; aspas duplas são removidas" {
+    cat > "$TD/.env" <<'IN'
+CELERY_QUEUE='${NAO_EXPANDE}'
+CELERY_EXTRA_ARGS="--events"
+IN
+    run bash "$TD/scripts/run_celery_worker.sh"
+    assert_success
+    assert_output --partial '-Q ${NAO_EXPANDE}'
+    assert_output --partial "--events"
+}

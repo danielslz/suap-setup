@@ -97,7 +97,8 @@ NO_COLOR=$(tput sgr0)
 | Função | Descrição |
 |--------|-----------|
 | `require_env_file(path)` | Verifica existência; exit 1 se ausente |
-| `load_env_file(path)` | Carrega variáveis com expansão de referências |
+| `load_env_file(path)` | Carrega variáveis com expansão de referências (sem `eval`, via `env_expand_value`) |
+| `env_expand_value(valor)` | Expande aspas, `${NOME}`, `$HOME` e `~/` sem executar o conteúdo |
 | `create_default_env(path)` | Cria .env com valores padrão (legado) |
 | `interactive_env_wizard(path)` | Wizard interativo para criação do .env |
 | `ensure_env_for_option(path, option)` | Coleta apenas variáveis necessárias para a opção |
@@ -838,7 +839,7 @@ Somente leitura; imprime `[OK]`, `[WARN]` ou `[FAIL]` e sai com código 1 se hou
 - **docker:** encaminha para `suap-setup deploy check`.
 
 ### `configure`
-Assistente reexecutável. Valor padrão de cada pergunta: `.env` atual > detectado > padrão interno. `--detect` lê, sem alterar, as configurações do Supervisor, os `run_*.sh`, o Nginx, o Redis, units do systemd e o `.env`/`settings.py` do SUAP (`lib/vm-detect.sh`), indicando a origem de cada valor. `--yes` aceita os padrões, `--dry-run` mostra o resultado sem gravar. Segredos são mascarados (`mask_secret`, `mask_url`).
+Assistente reexecutável. Valor padrão de cada pergunta: `.env` atual > detectado > padrão interno. `--detect` lê, sem alterar, as configurações do Supervisor, os `run_*.sh`, o Nginx, o Redis, units do systemd e o `.env`/`settings.py` do SUAP (`lib/vm-detect.sh`), indicando a origem de cada valor. `--yes` aceita os padrões, `--dry-run` mostra o resultado sem gravar. Segredos são mascarados (`mask_secret`, `mask_url`). Nos runners do Flower, também são detectados o broker e a senha em padrões `VAR=${VAR:-"valor"}` (ex.: `FLOWER_BASIC_AUTH=${CELERY_FLOWER_AUTH:-"..."}`).
 
 ### `host adopt`
 Instala apenas os `.conf` e `run_*.sh` dos programas do papel, copia o `.env` central para `${BASE_DIR}/.env` (modo 600) e executa `supervisorctl reread/update` só se algum `.conf` mudou. Arquivos diferentes vão para `<estado>/adopt-backups/<data>/`; reexecutar sem diferenças não cria backup nem chama o Supervisor. Não instala pacotes e não toca no código nem no venv. `--only P,...` limita a adoção aos programas indicados (precisam pertencer ao papel; os demais ficam como estão) e `--no-env` não copia o `.env` para `${BASE_DIR}/.env`. Roda o `doctor` antes e depois (`--no-doctor` pula; em `--dry-run` roda só antes, pois nada muda).
@@ -2128,6 +2129,8 @@ VENV_DIR=${BASE_DIR}/venv  → VENV_DIR="/opt/venv" (expandido)
 ```
 
 Isso permite que os valores referenciem variáveis definidas anteriormente no arquivo.
+
+**Sem `eval`.** A expansão é feita por `env_expand_value()` (e pela cópia `_env_expand` embutida em cada `supervisor/run_*.sh`, que rodam sem `lib/common.sh`). Ela só trata: aspas duplas externas (removidas), aspas simples externas (valor literal, sem expansão), `${NOME}` de variáveis já definidas, `$HOME` e `~/` inicial. Todo o resto é preservado como texto, então senhas com `;`, `$(...)`, crases, `&` ou `$` não executam comandos nem são alteradas. Antes da v1.1.3 os valores passavam por `eval echo`, que executava esse conteúdo.
 
 ---
 

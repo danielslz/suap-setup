@@ -546,6 +546,26 @@ interactive_env_wizard() {
 # Carrega variáveis do arquivo .env centralizado.
 # Cria o arquivo com valores padrão se não existir.
 # Parâmetros: caminho absoluto do .env
+# Expande o valor de uma linha do .env SEM eval (não executa nada do conteúdo):
+# remove aspas externas (aspas simples = literal), expande ${NOME} de variáveis já definidas, $HOME e ~/ inicial.
+env_expand_value() {
+  local v="$1" name val pre post n=0
+  case "$v" in
+    \'*\') v="${v#\'}"; printf '%s' "${v%\'}"; return 0 ;;
+    \"*\") v="${v#\"}"; v="${v%\"}" ;;
+  esac
+  case "$v" in "~/"*) v="${HOME}/${v#\~/}" ;; esac
+  v="${v//\$HOME/${HOME}}"
+  while [[ "$v" =~ \$\{([A-Za-z_][A-Za-z0-9_]*)\} ]] && [ "$n" -lt 20 ]; do
+    name="${BASH_REMATCH[1]}"
+    val="${!name:-}"
+    pre="${v%%"\${${name}}"*}"
+    post="${v#*"\${${name}}"}"
+    v="${pre}${val}${post}"
+    n=$((n + 1))
+  done
+  printf '%s' "$v"
+}
 load_env_file() {
   local env_path="${1}"
 
@@ -566,7 +586,7 @@ load_env_file() {
     # Remover espaços em branco ao redor da chave
     key=$(echo "${key}" | xargs)
     # Expandir variáveis no valor (ex: ${BASE_DIR}/suap)
-    value=$(eval echo "${value}")
+    value="$(env_expand_value "${value}")"
     export "${key}=${value}"
   done < <(grep -v '^\s*#' "${env_path}" | grep -v '^\s*$')
 }

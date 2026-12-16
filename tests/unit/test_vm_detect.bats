@@ -77,3 +77,15 @@ _val() { awk -F'\t' -v k="$1" '$1==k{print $2; exit}'; }
     out="$(vm_detect_runners /srv/app)"
     [ -z "$(echo "$out" | _val CELERY_MAX_MEMORY_PER_CHILD)" ]
 }
+@test "runner legado do Flower: broker e senha nos padrões VAR=${VAR:-valor} (segredos)" {
+    out="$(vm_detect_runners /srv/legacy)"
+    [ "$(echo "$out" | _val CELERY_BROKER_URL)" = "redis://:SenhaRedisFicticia@192.0.2.10:6379/3" ]
+    [ "$(echo "$out" | _val CELERY_FLOWER_AUTH)" = "operador:SenhaFlowerFicticia" ]
+    echo "$out" | awk -F'\t' '$1=="CELERY_FLOWER_AUTH"{exit $4==1?0:1}'
+    echo "$out" | awk -F'\t' '$1=="CELERY_BROKER_URL"{exit $4==1?0:1}'
+}
+@test "vm_detect_print não vaza a senha do Flower detectada pelo padrão" {
+    out="$(vm_detect_runners /srv/legacy | vm_detect_print)"
+    [[ "$out" != *SenhaFlowerFicticia* ]]
+    [[ "$out" != *SenhaRedisFicticia* ]]
+}
