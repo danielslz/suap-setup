@@ -2042,7 +2042,7 @@ exec $VENV_DIR/bin/celery -A suap worker \
 |----------|--------|-----------|
 | `CELERY_MAX_WORKERS` | 5 | Máximo de workers (autoscale) |
 | `CELERY_MIN_WORKERS` | 2 | Mínimo de workers (autoscale) |
-| `CELERY_QUEUE` | `geral,celery_beat` | Filas monitoradas |
+| `CELERY_QUEUE` | `geral,beat` | Filas monitoradas |
 
 #### `run_celery_beat.sh` — Celery Beat (Scheduler)
 
@@ -2095,7 +2095,7 @@ na primeira execução do `setup.sh`.
 | `CELERY_FLOWER_AUTH` | String | `admin:admin` | Credenciais do Flower (user:pass) |
 | `CELERY_MAX_WORKERS` | Int | `5` | Máximo de workers Celery (autoscale) |
 | `CELERY_MIN_WORKERS` | Int | `2` | Mínimo de workers Celery (autoscale) |
-| `CELERY_QUEUE` | String | `geral,celery_beat` | Filas do Celery (separadas por vírgula) |
+| `CELERY_QUEUE` | String | `geral,beat` | Filas do Celery (separadas por vírgula) |
 
 ### Variáveis Docker
 
@@ -2150,7 +2150,7 @@ CELERY_BROKER_URL=redis://127.0.0.1:6379/3
 CELERY_FLOWER_AUTH=admin:senhasegura
 CELERY_MAX_WORKERS=5
 CELERY_MIN_WORKERS=2
-CELERY_QUEUE=geral,celery_beat
+CELERY_QUEUE=geral,beat
 
 # --- PostgreSQL ---
 # Versão do PostgreSQL a instalar (compatível: 16+ ou conforme recomendação do IFRN à época)

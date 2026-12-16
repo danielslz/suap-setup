@@ -468,7 +468,7 @@ _write_env() {
     printf 'CELERY_MIN_WORKERS=%s\n' "${CELERY_MIN_WORKERS:-2}"
     echo ""
     echo "# Filas do Celery (separadas por vírgula)"
-    printf 'CELERY_QUEUE=%s\n' "${CELERY_QUEUE:-geral,celery_beat}"
+    printf 'CELERY_QUEUE=%s\n' "${CELERY_QUEUE:-geral,beat}"
     echo ""
     echo "# --- Docker ---"
     # Imagens Docker: só gravar se definidas (usadas apenas pelo docker dev, opção 5)

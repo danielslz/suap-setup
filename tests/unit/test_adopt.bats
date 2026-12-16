@@ -111,3 +111,14 @@ teardown() { rm -rf "$TD"; }
     assert_output --partial "doctor (antes)"
     assert_output --partial "doctor (depois)"
 }
+@test "papel inválido sai 1 e não altera nada" {
+    run bash "$CMD" --role banco --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "Papel inválido"
+    [ -z "$(ls "$SUAP_SUPERVISOR_CONF_DIR")" ]
+}
+@test ".env inexistente sai 1 orientando o configure" {
+    SUAP_SETUP_ENV_FILE="$TD/nao-existe.env" run bash "$CMD" --role app --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "configure"
+}

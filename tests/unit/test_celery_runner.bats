@@ -11,7 +11,7 @@ teardown() { rm -rf "$TD"; }
 @test "sem variáveis opcionais: linha idêntica à anterior" {
     run bash "$TD/scripts/run_celery_worker.sh"
     assert_success
-    assert_output --partial "celery -A suap worker --autoscale=5,2 -l INFO -Q geral,celery_beat"
+    assert_output --partial "celery -A suap worker --autoscale=5,2 -l INFO -Q geral,beat"
     refute_output --partial "max-memory"
 }
 @test "limites por filho e argumentos extras entram na linha" {

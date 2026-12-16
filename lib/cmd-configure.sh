@@ -266,7 +266,7 @@ configure_main() {
       _cfg_ask CELERY_FLOWER_AUTH "Flower: usuario:senha" "admin:admin"
       _cfg_ask CELERY_MAX_WORKERS "Celery: máximo de workers" "5"
       _cfg_ask CELERY_MIN_WORKERS "Celery: mínimo de workers" "2"
-      _cfg_ask CELERY_QUEUE "Celery: filas (separadas por vírgula)" "geral,celery_beat"
+      _cfg_ask CELERY_QUEUE "Celery: filas (separadas por vírgula)" "geral,beat"
       _cfg_ask CELERY_MAX_MEMORY_PER_CHILD "Celery: reciclar processo filho acima de N KiB de memória (vazio = desligado; ex.: 1500000)" ""
       _cfg_ask CELERY_MAX_TASKS_PER_CHILD "Celery: reciclar processo filho após N tarefas (vazio = desligado; ex.: 100)" ""
       _cfg_ask CELERY_EXTRA_ARGS "Celery: argumentos extras do worker (vazio = nenhum)" ""

@@ -6,6 +6,7 @@ setup() {
     TD="$(mktemp -d)"
     STUBS="$TD/stubs"; mkdir -p "$STUBS"
     export CALLS="$TD/calls.log"; : > "$CALLS"
+    export TD_PULLED="$TD/pulled"
     export BASE_DIR="$TD/base"
     mkdir -p "$BASE_DIR/suap/requirements" "$BASE_DIR/venv/bin" "$BASE_DIR/logs" "$TD/state"
     : > "$BASE_DIR/suap/requirements/production.txt"
@@ -18,9 +19,10 @@ case "$1" in
     case "$*" in
       *"--abbrev-ref"*) echo main ;;
       *"--verify"*) exit 0 ;;
-      *) echo "${GIT_HEAD:-aaa111}" ;;
+      *) if [ -n "${GIT_HEAD:-}" ]; then echo "$GIT_HEAD"; elif [ -f "$TD_PULLED" ]; then echo bbb222; else echo aaa111; fi ;;
     esac ;;
-  pull) [ -z "${GIT_PULL_FAIL:-}" ] || exit 1 ;;
+  pull) [ -z "${GIT_PULL_FAIL:-}" ] || exit 1; touch "$TD_PULLED" ;;
+  fetch) [ -z "${GIT_FETCH_FAIL:-}" ] || exit 1 ;;
   status) [ -z "${GIT_DIRTY:-}" ] || echo " M x" ;;
 esac
 exit 0
@@ -36,6 +38,7 @@ S
 [ "$*" != "-m pip --version" ] || { echo "pip ${PIP_VERSION:-25.2} from /x (python 3.12)"; exit 0; }
 echo "python $*" >> "$CALLS"
 [ -z "${PIP_FAIL:-}" ] || [ "$1 $2" != "-m pip" ] || exit 1
+[ -z "${MIGRATE_FAIL:-}" ] || [ "$1 $2" != "manage.py migrate" ] || exit 1
 exit 0
 S
     chmod +x "$STUBS"/* "$BASE_DIR/venv/bin/python"
@@ -212,4 +215,43 @@ envset() { printf '%s\n' "$@" >> "$SUAP_SETUP_ENV_FILE"; }
     assert_success
     assert_output --partial "DRY-RUN: $BASE_DIR/venv/bin/python -m pip install . --group prod"
     ! grep -q "pip install" "$CALLS"
+}
+@test "--ref: busca tags e faz checkout da referência" {
+    run bash "$W" --yes --no-doctor --ref v1.2.3
+    assert_success
+    grep -q 'git fetch --tags' "$CALLS"
+    grep -q 'git checkout v1.2.3' "$CALLS"
+}
+@test "--ref sem valor sai 1 sem parar serviços" {
+    run bash "$W" --yes --no-doctor --ref
+    assert_failure 1
+    assert_output --partial "--ref requer"
+    ! grep -q 'supervisorctl stop' "$CALLS"
+}
+@test "--ref: falha no fetch reinicia programas e sai 1" {
+    GIT_FETCH_FAIL=1 run bash "$W" --yes --no-doctor --ref v1.2.3
+    assert_failure 1
+    grep -qx 'supervisorctl start all' "$CALLS"
+    ! grep -q 'm pip' "$CALLS"
+}
+@test "falha do migrate com --yes aborta, restaura o código e reinicia" {
+    envset SUAP_NODE_ROLE=app
+    MIGRATE_FAIL=1 run bash "$W" --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "migrate falhou"
+    grep -q 'git reset -q --hard aaa111' "$CALLS"
+    grep -qx 'supervisorctl start suap' "$CALLS"
+    ! grep -q 'collectstatic' "$CALLS"
+}
+@test "falha das dependências depois do pull restaura o commit anterior" {
+    PIP_FAIL=1 run bash "$W" --yes --no-doctor
+    assert_failure 1
+    grep -q 'git reset -q --hard aaa111' "$CALLS"
+}
+@test "papel inválido no .env sai 1 sem parar serviços" {
+    envset SUAP_NODE_ROLE=banco
+    run bash "$W" --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "inválido"
+    ! grep -q 'supervisorctl stop' "$CALLS"
 }

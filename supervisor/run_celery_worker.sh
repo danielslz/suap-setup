@@ -22,7 +22,7 @@ fi
 # Variáveis de execução
 MAX_WORKERS=${CELERY_MAX_WORKERS:-5}
 MIN_WORKERS=${CELERY_MIN_WORKERS:-2}
-CELERY_QUEUE=${CELERY_QUEUE:-geral,celery_beat}
+CELERY_QUEUE=${CELERY_QUEUE:-geral,beat}
 
 # Opções opcionais (só entram se definidas no .env)
 #   CELERY_MAX_MEMORY_PER_CHILD: KiB; recicla o processo filho ao passar do limite (ex.: 1500000 = ~1,5 GB)

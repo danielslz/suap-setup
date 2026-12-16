@@ -127,3 +127,39 @@ teardown() { rm -rf "$TD"; }
     assert_output --partial "pip install . --group prod"
     refute_output --partial "Nenhum arquivo de requirements"
 }
+@test "doctor: falha no git fetch avisa e sugere --ask-key, sem FAIL" {
+    git -C "${BASE}/suap" remote add origin "${TD}/nao-existe.git"
+    run "$BIN" doctor --role app
+    assert_output --partial "git fetch falhou"
+    assert_output --partial "--ask-key"
+}
+@test "doctor: commits pendentes no remoto geram WARN" {
+    git init -q --bare "${TD}/remoto.git"
+    git -C "${BASE}/suap" remote add origin "${TD}/remoto.git"
+    git -C "${BASE}/suap" push -q -u origin HEAD 2>/dev/null
+    git clone -q "${TD}/remoto.git" "${TD}/outro"
+    git -C "${TD}/outro" -c user.name=t -c user.email=t@exemplo.invalid commit -q --allow-empty -m novo
+    git -C "${TD}/outro" push -q origin HEAD 2>/dev/null
+    run "$BIN" doctor --role app
+    assert_output --partial "1 commit(s) pendentes"
+}
+@test "doctor: branch diferente de SUAP_GIT_BRANCH gera WARN" {
+    printf 'SUAP_GIT_BRANCH=outra-branch\n' >> "${ENVF}"
+    run "$BIN" doctor --role app --no-fetch
+    assert_output --partial "difere de SUAP_GIT_BRANCH"
+}
+@test "doctor --role nginx: upstream inacessível é FAIL" {
+    mkdir -p "${SUAP_DETECT_ROOT}/etc/nginx/sites-enabled"
+    printf 'upstream suap_server {\n  server 127.0.0.1:1;\n}\n' > "${SUAP_DETECT_ROOT}/etc/nginx/sites-enabled/suap"
+    printf '#!/bin/sh\nexit 0\n' > "${TD}/stubs/nginx"; chmod +x "${TD}/stubs/nginx"
+    run "$BIN" doctor --role nginx
+    assert_failure 1
+    assert_output --partial "Upstream inacessível: 127.0.0.1:1"
+    assert_output --partial "nginx -t: configuração válida"
+}
+@test "doctor --role nginx: sem nginx instalado é FAIL" {
+    PATH="${TD}/stubs:/usr/bin:/bin" run bash -c 'command -v nginx >/dev/null && exit 99; exec "$0" doctor --role nginx' "$BIN"
+    [ "$status" -ne 99 ] || skip "nginx instalado no host de teste"
+    assert_failure 1
+    assert_output --partial "nginx não instalado"
+}
