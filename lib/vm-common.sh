@@ -23,6 +23,30 @@ suap_role_programs() {
   esac
 }
 
+# file_readable_by(usuario, arquivo): 0 se o usuário consegue ler o arquivo (dono/grupo/outros; root sempre).
+file_readable_by() {
+  local u="${1}" f="${2}" owner group mode g
+  [ -e "${f}" ] || return 1
+  [ "${u}" = "root" ] && return 0
+  owner="$(stat -c %U "${f}" 2> /dev/null)"
+  group="$(stat -c %G "${f}" 2> /dev/null)"
+  mode=$((8#$(stat -c %a "${f}" 2> /dev/null || echo 0)))
+  if [ "${owner}" = "${u}" ]; then
+    [ $((mode & 0400)) -ne 0 ]
+    return
+  fi
+  for g in $(id -nG "${u}" 2> /dev/null); do
+    if [ "${g}" = "${group}" ]; then
+      [ $((mode & 0040)) -ne 0 ]
+      return
+    fi
+  done
+  [ $((mode & 0004)) -ne 0 ]
+}
+# supervisor_conf_user(arquivo.conf): valor de user= (vazio se não houver).
+supervisor_conf_user() {
+  sed -nE 's/^[[:space:]]*user[[:space:]]*=[[:space:]]*([A-Za-z0-9_.-]+).*/\1/p' "${1}" 2> /dev/null | head -n 1
+}
 # mask_secret(valor): imprime **** para valores não vazios.
 mask_secret() {
   if [ -n "${1:-}" ]; then

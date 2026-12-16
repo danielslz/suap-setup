@@ -163,3 +163,19 @@ teardown() { rm -rf "$TD"; }
     assert_failure 1
     assert_output --partial "nginx não instalado"
 }
+@test "doctor: .env dos runners ilegível para o usuário do Supervisor gera WARN" {
+    id nobody > /dev/null 2>&1 || skip "usuário nobody ausente"
+    local c
+    for c in "${SUAP_DETECT_ROOT}"/etc/supervisor/conf.d/*.conf; do sed -i 's/^user = .*/user = nobody/' "$c"; done
+    chmod 600 "${BASE}/.env"
+    run "$BIN" doctor --role app --no-fetch
+    assert_output --partial "não é legível pelo usuário dos runners (nobody)"
+}
+@test "doctor: .env dos runners legível pelo usuário do Supervisor não avisa" {
+    id nobody > /dev/null 2>&1 || skip "usuário nobody ausente"
+    local c
+    for c in "${SUAP_DETECT_ROOT}"/etc/supervisor/conf.d/*.conf; do sed -i 's/^user = .*/user = nobody/' "$c"; done
+    chmod 644 "${BASE}/.env"
+    run "$BIN" doctor --role app --no-fetch
+    refute_output --partial "não é legível pelo usuário dos runners"
+}

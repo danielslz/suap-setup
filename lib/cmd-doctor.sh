@@ -211,6 +211,7 @@ _doc_supervisor() {
       continue
     fi
     _ok "Conf instalada: ${installed}"
+    [ -n "${DOC_SVC_USER:-}" ] || DOC_SVC_USER="$(supervisor_conf_user "${installed}")"
     src="${PROJECT_SUPERVISOR}/${prog}.conf"
     if [ -f "${src}" ]; then
       rendered="$(render_supervisor_conf "${src}" "${DOC_BASE_DIR}" "${DOC_SUAP_DIR}")"
@@ -258,6 +259,10 @@ _doc_supervisor() {
   fi
   if [ -f "${DOC_BASE_DIR}/.env" ]; then
     _ok ".env dos runners: ${DOC_BASE_DIR}/.env"
+    local svc_user="${DOC_SVC_USER:-www-data}"
+    if id "${svc_user}" > /dev/null 2>&1 && ! file_readable_by "${svc_user}" "${DOC_BASE_DIR}/.env"; then
+      _warn "${DOC_BASE_DIR}/.env não é legível pelo usuário dos runners (${svc_user}): eles usariam só os valores padrão. Corrija: chown root:${svc_user} ${DOC_BASE_DIR}/.env && chmod 640 ${DOC_BASE_DIR}/.env (ou rode host adopt)"
+    fi
   else
     _warn "Runners leem ${DOC_BASE_DIR}/.env, que não existe (suap-setup host adopt copia)"
   fi

@@ -154,9 +154,26 @@ teardown() { rm -rf "$TD"; }
     [ ! -f "$BASE/.env" ]
     assert_output --partial "--no-env"
 }
-@test "sem --no-env o .env é copiado (modo 600)" {
+@test "sem --no-env o .env é copiado e protegido (600, ou 640 se o dono foi ajustado)" {
     run bash "$CMD" --role app --yes --no-doctor
     assert_success
+    [[ "$(stat -c %a "$BASE/.env")" =~ ^(600|640)$ ]]
+}
+@test ".env dos runners fica root:grupo-do-usuário-do-Supervisor, modo 640" {
+    printf '#!/bin/bash\nif [[ "$*" == *www-data* ]]; then case "$1" in -gn) echo wwwgrp ;; esac; exit 0; fi\nexec /usr/bin/id "$@"\n' > "$TD/stubs/id"
+    printf '#!/bin/sh\necho "chown $*" >> "%s/calls.log"\n' "$TD" > "$TD/stubs/chown"
+    chmod +x "$TD/stubs/id" "$TD/stubs/chown"
+    run bash "$CMD" --role app --yes --no-doctor
+    assert_success
+    grep -qx "chown root:wwwgrp $BASE/.env" "$TD/calls.log"
+    [ "$(stat -c %a "$BASE/.env")" = "640" ]
+}
+@test "chown do .env falha: avisa que os runners podem não conseguir ler" {
+    printf '#!/bin/bash\nif [[ "$*" == *www-data* ]]; then case "$1" in -gn) echo wwwgrp ;; esac; exit 0; fi\nexec /usr/bin/id "$@"\n' > "$TD/stubs/id"
+    printf '#!/bin/sh\nexit 1\n' > "$TD/stubs/chown"; chmod +x "$TD/stubs/id" "$TD/stubs/chown"
+    run bash "$CMD" --role app --yes --no-doctor
+    assert_success
+    assert_output --partial "podem não conseguir lê-lo"
     [ "$(stat -c %a "$BASE/.env")" = "600" ]
 }
 @test "--only com programa fora do papel sai 1 sem alterar nada" {

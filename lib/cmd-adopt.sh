@@ -23,8 +23,9 @@ usage() {
   echo "  --no-doctor    Não executa o doctor antes e depois"
   echo "  -h, --help     Mostra esta ajuda"
   echo "Instala apenas os .conf do Supervisor e os run_*.sh do papel, copia o .env central"
-  echo "para \${BASE_DIR}/.env (chmod 600) e executa 'supervisorctl reread/update' somente se"
+  echo "para \${BASE_DIR}/.env (root:<grupo do usuário do Supervisor>, modo 640) e executa 'supervisorctl reread/update' somente se"
   echo "um .conf mudou. Arquivos diferentes são salvos em <estado>/adopt-backups/<data>/."
+  echo "O .env copiado fica root:<grupo do usuário do Supervisor> modo 640, para os runners (ex.: www-data) o lerem."
   echo "Não instala pacotes e não altera o código do SUAP nem o venv."
   echo "Variável SUAP_SUPERVISOR_CONF_DIR sobrescreve o diretório de confs do Supervisor."
 }
@@ -81,6 +82,14 @@ _adopt_install() {
   mkdir -p "$(dirname "${dest}")"
   cp "${src}" "${dest}"
   chmod "${mode}" "${dest}"
+  # .env dos runners: os programas rodam como o usuário do Supervisor (ex.: www-data), que precisa lê-lo.
+  if [ "${kind}" = "env" ] && [ -n "${ADOPT_ENV_GROUP:-}" ]; then
+    if chown "root:${ADOPT_ENV_GROUP}" "${dest}" 2> /dev/null; then
+      chmod 640 "${dest}"
+    else
+      msg_error "Não foi possível ajustar o dono de ${dest}; os runners (${ADOPT_SVC_USER}) podem não conseguir lê-lo."
+    fi
+  fi
   msg_action "Instalado: ${dest}"
 }
 _adopt_doctor() {
@@ -196,6 +205,11 @@ adopt_main() {
     _adopt_install "${tmp}/${prog}.conf" "${conf_dir%/}/${prog}.conf" 644 conf
     _adopt_install "${ADOPT_PROJECT_ROOT}/supervisor/run_${prog}.sh" "${ADOPT_BASE_DIR}/scripts/run_${prog}.sh" 755 runner
   done < <(suap_role_programs "${ADOPT_ROLE}")
+  ADOPT_SVC_USER="$(supervisor_conf_user "${ADOPT_PROJECT_ROOT}/supervisor/$(suap_role_programs "${ADOPT_ROLE}" | head -n 1).conf")"
+  ADOPT_ENV_GROUP=""
+  if [ -n "${ADOPT_SVC_USER}" ] && id "${ADOPT_SVC_USER}" > /dev/null 2>&1; then
+    ADOPT_ENV_GROUP="$(id -gn "${ADOPT_SVC_USER}")"
+  fi
   if [ "${no_env}" = "1" ]; then
     msg_skip "--no-env: ${ADOPT_BASE_DIR}/.env não foi tocado"
   elif [ "$(readlink -f "${env_file}")" != "$(readlink -f "${ADOPT_BASE_DIR}/.env" 2> /dev/null || echo "${ADOPT_BASE_DIR}/.env")" ]; then

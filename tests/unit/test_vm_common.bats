@@ -159,3 +159,26 @@ NOVA=y"
     [ ! -e "$TD/Z" ]
     [[ "$OUTRO" == *"-ok" ]]
 }
+@test "file_readable_by: dono, grupo, outros e root" {
+    id nobody > /dev/null 2>&1 || skip "usuário nobody ausente"
+    : > "$TD/f"
+    chmod 600 "$TD/f"
+    run file_readable_by nobody "$TD/f"
+    assert_failure
+    chmod 644 "$TD/f"
+    run file_readable_by nobody "$TD/f"
+    assert_success
+    chmod 600 "$TD/f"
+    run file_readable_by root "$TD/f"
+    assert_success
+    run file_readable_by "$(id -un)" "$TD/f"
+    assert_success
+    run file_readable_by nobody "$TD/nao-existe"
+    assert_failure
+}
+@test "supervisor_conf_user lê user= do conf" {
+    printf '[program:x]\nuser = www-data\ncommand = /x\n' > "$TD/x.conf"
+    [ "$(supervisor_conf_user "$TD/x.conf")" = "www-data" ]
+    printf '[program:y]\ncommand = /x\n' > "$TD/y.conf"
+    [ -z "$(supervisor_conf_user "$TD/y.conf")" ]
+}
