@@ -148,3 +148,55 @@ EOF
     assert_success
     assert_output --partial "cmd-configure.sh"
 }
+@test "interativo: modo inválido sai 1 sem gravar" {
+    run bash "$CMD" --env-file "$TD/x.env" <<'IN'
+cloud
+IN
+    assert_failure 1
+    assert_output --partial "Modo inválido"
+    [ ! -f "$TD/x.env" ]
+}
+@test "interativo: gerenciador de pacotes inválido sai 1 sem gravar" {
+    run bash "$CMD" --env-file "$TD/x.env" <<'IN'
+native
+app
+/srv/x
+/srv/x/suap
+/srv/x/venv
+https://gitlab.exemplo.com/org/suap.git
+main
+
+4
+2
+banana
+IN
+    assert_failure 1
+    assert_output --partial "Gerenciador inválido: banana"
+    [ ! -f "$TD/x.env" ]
+}
+@test "interativo: resposta inválida em pergunta sim/não sai 1 sem gravar" {
+    run bash "$CMD" --env-file "$TD/x.env" <<'IN'
+native
+app
+/srv/x
+/srv/x/suap
+/srv/x/venv
+https://gitlab.exemplo.com/org/suap.git
+main
+
+4
+2
+pip
+talvez
+IN
+    assert_failure 1
+    assert_output --partial "Valor inválido"
+    [ ! -f "$TD/x.env" ]
+}
+@test "interativo: Enter aceita os padrões exibidos" {
+    run bash "$CMD" --env-file "$TD/x.env" --role app --mode native <<'IN'
+IN
+    assert_success
+    grep -q '^SUAP_NODE_ROLE=app$' "$TD/x.env"
+    grep -q '^SUAP_NODE_MODE=native$' "$TD/x.env"
+}

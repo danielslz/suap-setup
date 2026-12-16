@@ -69,7 +69,7 @@ suap-setup menu
 | `suap-setup menu` | Menu interativo | `bash setup.sh` |
 | `suap-setup host <dev\|prod\|update\|adopt\|redis\|nginx\|postgres>` | Ambiente no host; escolhe `deb`, `rpm`, `arch` ou `macos` conforme a distribuição | `bash <distro>/suap-dev.sh`, `suap-prod.sh`, `suap-update.sh`, `install-*.sh` |
 | `suap-setup docker <dev\|prod\|install>` | Via Docker: SUAP dev, SUAP prod (suap_deploy) e instalação do Docker | `docker/dev/docker-setup.sh`, `docker/prod/docker-setup.sh`, `docker/install-docker.sh` |
-| `suap-setup doctor [--role R] [--mode native\|docker] [--no-fetch]` | Diagnóstico somente leitura de uma VM (OK/WARN/FAIL; sai com 1 se houver FAIL) | `lib/cmd-doctor.sh` |
+| `suap-setup doctor [--role R] [--mode native\|docker] [--no-fetch] [--ask-key]` | Diagnóstico somente leitura de uma VM (OK/WARN/FAIL; sai com 1 se houver FAIL) | `lib/cmd-doctor.sh` |
 | `suap-setup configure [--detect] [--yes] [--role R] [--mode M] [--dry-run]` | Assistente reexecutável do `.env` da VM; `--detect` pré-preenche a partir do Supervisor, runners, Nginx e Redis existentes | `lib/cmd-configure.sh` |
 | `suap-setup host adopt [--role R] [--dry-run] [--yes]` | Adota uma VM já configurada à mão: instala só os `.conf` do Supervisor e os `run_*.sh` do papel, com backup | `lib/cmd-adopt.sh` |
 | `suap-setup stack <redis\|postgres\|dockhand\|arcane\|arcane-agent\|haproxy\|minio>` | Stacks Docker de apoio | `docker/<nome>-setup.sh` |
@@ -132,23 +132,23 @@ Ambiente SUAP (no host)
    1) Configurar ambiente de desenvolvimento
    2) Configurar ambiente de produção
    3) Atualizar SUAP (produção)
-
+   4) Diagnosticar VM (doctor)
+   5) Configurar VM (.env: papel, caminhos, parâmetros)
+   6) Adotar VM existente (confs/runners do Supervisor)
 Serviços (no host)
-   4) Instalar Redis
-   5) Instalar Nginx
-   6) Instalar PostgreSQL
-
+   7) Instalar Redis
+   8) Instalar Nginx
+   9) Instalar PostgreSQL
 Via Docker
-   7) SUAP dev (docker compose)
-   8) SUAP prod (suap_deploy)
-   9) Dockhand (gerenciador Docker web)
-  10) Arcane (gerenciador Docker web)
-  11) MinIO (object storage S3)
-  12) Redis (porta 6379 exposta)
-  13) PostgreSQL (porta 5432 exposta)
-  14) HAProxy (balanceador do suap_deploy)
-  15) Arcane Agent (host remoto)
-
+  10) SUAP dev (docker compose)
+  11) SUAP prod (suap_deploy)
+  12) Dockhand (gerenciador Docker web)
+  13) Arcane (gerenciador Docker web)
+  14) MinIO (object storage S3)
+  15) Redis (porta 6379 exposta)
+  16) PostgreSQL (porta 5432 exposta)
+  17) HAProxy (balanceador do suap_deploy)
+  18) Arcane Agent (host remoto)
    R) Reverter uma funcionalidade
    0) Sair
 ```
@@ -200,6 +200,18 @@ Todas as variáveis compartilhadas entre os scripts são definidas no arquivo `.
 | `CELERY_FLOWER_AUTH` | Autenticação do Flower | — | `admin:admin` |
 | `CELERY_MAX_WORKERS` | Máximo de workers Celery | — | `5` |
 | `CELERY_MIN_WORKERS` | Mínimo de workers Celery | — | `2` |
+| `CELERY_QUEUE` | Filas do worker (separadas por vírgula) | — | `geral,beat` |
+| `CELERY_MAX_MEMORY_PER_CHILD` | Recicla o processo filho do worker acima de N KiB (opcional) | — | *(desligado)* |
+| `CELERY_MAX_TASKS_PER_CHILD` | Recicla o processo filho após N tarefas (opcional) | — | *(desligado)* |
+| `CELERY_EXTRA_ARGS` | Argumentos extras do worker, ex.: `--events` (opcional) | — | *(nenhum)* |
+| `SUAP_NODE_ROLE` | Papel da VM: `app`, `celery`, `app+celery`, `nginx` ou `redis` (`suap-setup configure`) | — | *(definido pelo configure)* |
+| `SUAP_NODE_MODE` | `native` (Supervisor) ou `docker` | — | `native` |
+| `SUAP_PYTHON_PKG` | Gerenciador Python do update: `pip` ou `uv` | — | detectado no venv (pip nas VMs atuais) |
+| `SUAP_PIP_GROUP` | Grupo de `[dependency-groups]` para `pip install . --group` | — | `prod` |
+| `SUAP_REQUIREMENTS_FILE` | Arquivo de requisitos do pip (quando não há grupo no `pyproject.toml`) | — | `requirements/production.txt` |
+| `SUAP_GIT_BRANCH` | Branch esperada do SUAP (o doctor avisa se diferir) | — | *(vazio)* |
+| `SUAP_GIT_SSH_KEY` | Chave SSH do git; se tiver senha, o update a pede uma vez por execução (nunca é gravada) | — | *(chave padrão do usuário)* |
+| `SUAP_UPDATE_MIGRATE`, `SUAP_UPDATE_COLLECTSTATIC`, `SUAP_UPDATE_SYNC_PERMISSIONS` | Padrões `yes`/`no` das etapas opcionais do `host update` | — | `yes` / `yes` / `no` |
 | `SUAP_IMAGE` | Imagem Docker do SUAP no registry | — | *(solicitado pelo wizard no Docker dev)* |
 | `SUAP_PDF_IMAGE` | Imagem Docker do serviço de PDF | — | *(solicitado pelo wizard no Docker dev)* |
 | `SUAP_AI_IMAGE` | Imagem Docker do serviço de IA | — | *(solicitado pelo wizard no Docker dev)* |

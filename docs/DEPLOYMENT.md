@@ -151,7 +151,7 @@ O `suap-setup` resolve esses problemas por meio de:
 - **Suporte multiplataforma**: Debian/Ubuntu (`apt`), Fedora/RHEL/CentOS/AlmaLinux/Rocky (`dnf`), Arch/Manjaro (`pacman`), macOS (Homebrew, apenas dev) e Docker.
 - **Idempotência**: reexecutar um script pula etapas já concluídas sem corromper o que já está pronto.
 - **Halt em falhas críticas**: se uma dependência falha ao instalar, o script interrompe imediatamente.
-- **Separação de responsabilidades por script**: `suap-dev.sh`, `suap-prod.sh`, `suap-update.sh`, `install-redis.sh`, `install-nginx.sh`.
+- **Separação de responsabilidades por script**: `suap-dev.sh`, `suap-prod.sh`, `suap-update.sh`, `install-redis.sh`, `install-nginx.sh`, além de `doctor`, `configure` e `host adopt` para operar VMs existentes.
 - **Operação sem trocar de pasta** na rota Docker: `suap-setup deploy` (build, up, down, update, logs, backup, check…) e `suap-setup node configure` (papel do nó em configurações multi-servidor e multi-nó).
 - **Delegação para os repositórios oficiais** nas rotas Docker: o suap-setup não mantém `Dockerfile`/`docker-compose` próprios — delega para o compose nativo do SUAP (dev) e para o Makefile do `suap_deploy` (produção).
 - **Rollback automático** no script de atualização: se `git pull` ou a instalação de dependências falhar, os serviços são reiniciados automaticamente antes do script encerrar com erro.
@@ -172,7 +172,7 @@ O SUAP roda em produção de duas formas. Ambas são suportadas pelo `suap-setup
 | Limites de recursos | Manual (systemd/Supervisor) | Por container (`DOCKER_*_MAX_MEMORY_SIZE`) |
 | Papéis em vários nós | Uma VM por papel; Supervisor escolhe web/Celery | `COMPOSE_PROFILES` por nó (`web`, `celery`, `pdfprinter`…) |
 | Atualização sem downtime | Rolling update manual (um nó por vez) | Drain protocol automático no `make restart` (Compose >= 2.30) |
-| Atualização | `git pull` + `uv` + reinício do Supervisor | `pull` ou `build` + `restart` |
+| Atualização | `git pull` + `pip`/`uv` (conforme o venv) + reinício do Supervisor (`suap-setup host update`) | `pull` ou `build` + `restart` |
 | Customização do código | Direta no clone | Build local (`./src/suap`) ou imagem de registry |
 
 **Recomendação:** use a **rota Docker** sempre que possível. Ela reduz a divergência entre nós, traz o WAF e o drain protocol prontos e simplifica atualizações. Use a **rota nativa** quando a política da instituição não permitir containers ou quando for necessário integrar a um parque já existente.
@@ -447,6 +447,7 @@ Variáveis relevantes no `.env`:
 | `CELERY_BROKER_URL` | URL do broker Redis | `redis://<ip-interno-redis>:6379/3` |
 | `CELERY_MIN_WORKERS` | Mínimo de workers Celery | `2` |
 | `CELERY_MAX_WORKERS` | Máximo de workers Celery | `5` |
+| `CELERY_QUEUE` | Filas do worker (separadas por vírgula) | `geral,beat` |
 | `CELERY_MAX_MEMORY_PER_CHILD` | Recicla o processo filho do worker acima de N KiB (opcional; ex.: `1500000`). Útil contra estouro de memória | vazio (desligado) |
 | `CELERY_MAX_TASKS_PER_CHILD` | Recicla o processo filho após N tarefas (opcional) | vazio (desligado) |
 | `CELERY_FLOWER_AUTH` | Autenticação do painel Flower | Usuário/senha fortes |

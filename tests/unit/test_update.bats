@@ -255,3 +255,45 @@ envset() { printf '%s\n' "$@" >> "$SUAP_SETUP_ENV_FILE"; }
     assert_output --partial "inválido"
     ! grep -q 'supervisorctl stop' "$CALLS"
 }
+@test "uv sem pyproject.toml: uv pip install -r no arquivo de requisitos" {
+    printf 'uv = 0.4\n' > "$BASE_DIR/venv/pyvenv.cfg"
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -q "uv pip install --python $BASE_DIR/venv/bin/python -r $BASE_DIR/suap/requirements/production.txt" "$CALLS"
+    ! grep -q 'm pip' "$CALLS"
+}
+@test "uv sem pyproject.toml nem requisitos: erro claro antes de parar serviços" {
+    printf 'uv = 0.4\n' > "$BASE_DIR/venv/pyvenv.cfg"
+    rm "$BASE_DIR/suap/requirements/production.txt"
+    run bash "$W" --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "pyproject.toml"
+    ! grep -q 'supervisorctl stop' "$CALLS"
+}
+@test "uv fora do PATH é encontrado em ~/.local/bin" {
+    rm "$STUBS/uv"
+    if PATH="$STUBS:/usr/bin:/bin" command -v uv > /dev/null 2>&1; then skip "uv instalado no sistema de teste"; fi
+    mkdir -p "$TD/home/.local/bin"
+    printf '#!/bin/bash\necho "uv-home $*" >> "$CALLS"\n' > "$TD/home/.local/bin/uv"; chmod +x "$TD/home/.local/bin/uv"
+    printf 'uv = 0.4\n' > "$BASE_DIR/venv/pyvenv.cfg"
+    touch "$BASE_DIR/suap/pyproject.toml"
+    HOME="$TD/home" PATH="$STUBS:/usr/bin:/bin" run bash "$W" --yes --no-doctor
+    assert_success
+    grep -q 'uv-home sync --group prod' "$CALLS"
+}
+@test "sem root, reexecuta com sudo preservando os argumentos" {
+    [ "$EUID" -ne 0 ] || skip "executando como root"
+    unset SUAP_SETUP_NO_SUDO
+    run bash "$W" --yes --no-doctor --no-migrate
+    assert_success
+    assert_output --partial "Elevando permissões"
+    grep -qx "sudo bash $W --yes --no-doctor --no-migrate" "$CALLS"
+    ! grep -q 'supervisorctl' "$CALLS"
+}
+@test "--dry-run não reexecuta com sudo" {
+    [ "$EUID" -ne 0 ] || skip "executando como root"
+    unset SUAP_SETUP_NO_SUDO
+    run bash "$W" --dry-run --yes --no-doctor
+    assert_success
+    ! grep -q '^sudo ' "$CALLS"
+}

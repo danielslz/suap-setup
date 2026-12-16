@@ -122,3 +122,18 @@ teardown() { rm -rf "$TD"; }
     assert_failure 1
     assert_output --partial "configure"
 }
+@test "sem root, reexecuta com sudo preservando os argumentos" {
+    [ "$EUID" -ne 0 ] || skip "executando como root"
+    unset SUAP_SETUP_NO_SUDO
+    printf '#!/bin/sh\necho "sudo $*" >> "%s/calls.log"\n' "$TD" > "$TD/stubs/sudo"; chmod +x "$TD/stubs/sudo"
+    run bash "$CMD" --role app --yes --no-doctor
+    assert_success
+    assert_output --partial "Elevando permissões"
+    grep -qx "sudo bash $CMD --role app --yes --no-doctor" "$TD/calls.log"
+    [ -z "$(ls "$SUAP_SUPERVISOR_CONF_DIR")" ]
+}
+@test "papel nginx não usa Supervisor e orienta o doctor" {
+    run bash "$CMD" --role nginx --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "doctor"
+}

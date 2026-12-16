@@ -8,6 +8,7 @@
    - [Comando `suap-setup` (dispatcher), caminhos e releases](#comando-suap-setup-dispatcher-caminhos-e-releases)
 4. [Ambiente de Desenvolvimento — Nativo](#ambiente-de-desenvolvimento-nativo)
 5. [Ambiente de Produção — Nativo](#ambiente-de-produção-nativo)
+   - [Gerenciamento de VMs existentes: `doctor`, `configure` e `host adopt`](#gerenciamento-de-vms-existentes-doctor-configure-e-host-adopt)
 6. [Instalação de Redis](#instalação-de-redis)
 7. [Instalação de Nginx](#instalação-de-nginx)
 8. [Instalação de PostgreSQL](#instalação-de-postgresql)
@@ -178,7 +179,7 @@ Menu interativo do projeto, que automatiza toda a cadeia de configuração. É o
 2. Source lib/common.sh (carrega todas as funções utilitárias)
 3. Detecta distribuição/OS via detect_distro()
 4. Exibe menu adaptativo conforme plataforma:
-   - Linux: 15 opções agrupadas em seções (Ambiente SUAP, Serviços no host, Via Docker)
+   - Linux: 18 opções agrupadas em seções (Ambiente SUAP, Serviços no host, Via Docker)
    - macOS: 8 opções (dev e as opções Via Docker, incluindo arcane, redis e postgres docker)
 5. Valida entrada do usuário
 6. Traduz a opção exibida (sequencial) para o id interno via lista `MENU_IDS`
@@ -206,6 +207,9 @@ Menu interativo do projeto, que automatiza toda a cadeia de configuração. É o
 | 9 | `{distro}/install-postgres.sh` | POSTGRES_VERSION |
 | 10 | `docker/minio-setup.sh` | SUAP_MINIO_DIR, SUAP_MINIO_GIT_URL |
 | 11 | `docker/redis-setup.sh` | nenhuma (opcionais: REDIS_DOCKER_PORT, REDIS_DOCKER_PASSWORD, REDIS_DOCKER_IMAGE) |
+| 16 | `lib/cmd-doctor.sh` | `.env` (opcionais: SUAP_NODE_ROLE, SUAP_NODE_MODE) |
+| 17 | `lib/cmd-configure.sh` | nenhuma (grava o `.env` da VM) |
+| 18 | `lib/cmd-adopt.sh` | `.env` com SUAP_NODE_ROLE, BASE_DIR, SUAP_DIR |
 | 15 | `docker/arcane-agent-setup.sh` | nenhuma (opcionais: ARCANE_MANAGER_URL, ARCANE_AGENT_TOKEN, ARCANE_AGENT_PORT, ARCANE_AGENT_IMAGE, ARCANE_AGENT_PROJECTS_DIR, ARCANE_ANALYTICS_DISABLED) |
 | 14 | `docker/haproxy-setup.sh` | nenhuma (opcionais: HAPROXY_BACKENDS, HAPROXY_SERVER_NAME, HAPROXY_TLS, HAPROXY_CERT_DIR, HAPROXY_*_PORT, HAPROXY_STATS_AUTH, HAPROXY_IMAGE) |
 | 13 | `docker/arcane-setup.sh` | nenhuma (opcionais: ARCANE_PORT, ARCANE_IMAGE, ARCANE_PROJECTS_DIR, ARCANE_APP_URL, ARCANE_ENCRYPTION_KEY) |
@@ -547,7 +551,7 @@ Configura um servidor de produção completo com Gunicorn, Celery e Supervisor.
 
 ### Pré-requisitos
 
-- Acesso root (o script usa `exec sudo` se necessário)
+- Acesso root (o script usa `exec sudo` se necessário, preservando os argumentos)
 - Acesso à internet
 - `.env` configurado com variáveis de produção
 
@@ -714,7 +718,7 @@ supervisorctl start all
 
 ## Atualização de Produção Nativa
 
-**Arquivos:** `deb/suap-update.sh`, `rpm/suap-update.sh`, `arch/suap-update.sh`
+**Arquivos:** `deb/suap-update.sh`, `rpm/suap-update.sh`, `arch/suap-update.sh` (wrappers), `lib/update-common.sh` (implementação), `lib/vm-common.sh`
 
 Automatiza o processo de atualização do SUAP em servidores de produção, incluindo
 parada de serviços, atualização de código e dependências, execução opcional de
@@ -727,7 +731,7 @@ comandos Django e reinício dos serviços.
 
 - Acesso root (o script usa `exec sudo` se necessário)
 - `.env` configurado com variáveis de produção (BASE_DIR, SUAP_DIR, VENV_DIR)
-- Ambiente de produção já instalado via `suap-prod.sh`
+- Ambiente de produção já instalado via `suap-prod.sh` ou adotado com `suap-setup host adopt` (em VMs existentes, `suap-setup configure --detect` monta o `.env`)
 - pip/virtualenv (padrão) ou UV (somente com `SUAP_PYTHON_PKG=uv` ou venv criado pelo uv; detecta em `~/.cargo/bin`, `~/.local/bin`, `/root/.cargo/bin`, `/root/.local/bin`)
 
 ### Etapas Passo a Passo
@@ -753,110 +757,41 @@ if [ "$EUID" -ne 0 ]; then
 fi
 ```
 
-#### Etapa 3 — Parada de Serviços
+#### Etapa 3 — Validações antes de tocar em qualquer serviço
+- Papel (`SUAP_NODE_ROLE`) válido; `nginx` e `redis` não têm update (o script orienta o `doctor`).
+- `SUAP_DIR` existe; o gerenciador Python é identificado (`SUAP_PYTHON_PKG` ou detecção pelo venv).
+- Com pip: existe grupo no `pyproject.toml` (e o pip do venv é >= 25.1) ou um arquivo de requisitos; senão o script sai com erro **antes** de parar serviços.
+- Com `--rollback`: restaura o commit salvo e encerra (veja abaixo).
+- Escolhas de `migrate`, `collectstatic` e `sync_permissions` (flag > `SUAP_UPDATE_*` > pergunta; no papel `celery` não se aplicam).
+- Sem `--dry-run`: se `SUAP_GIT_SSH_KEY` estiver definido, inicia um `ssh-agent` temporário e `ssh-add` pede a senha da chave (encerrado ao sair).
 
-```bash
-supervisorctl stop all
-```
+#### Etapa 4 — Parada de Serviços
+Grava o commit atual (`update-rollback` no diretório de estado) e para os programas do Supervisor do papel (`supervisorctl stop <programas>`); sem papel, `stop all`.
 
-Todos os processos gerenciados pelo Supervisor são parados antes de qualquer
-alteração no código ou dependências.
+#### Etapa 5 — Atualização do Código-fonte
+`git pull`, ou `git fetch --tags` + `git checkout <ref>` com `--ref`. Em `--dry-run` só mostra o comando e os commits já buscados.
+> **Rollback em falha:** falha em `git fetch`/`checkout`/`pull` restaura o commit anterior, reinicia os programas e sai com exit 1.
 
-#### Etapa 4 — Atualização do Código-fonte
+#### Etapa 6 — Atualização de Dependências Python
+| Gerenciador | Cenário | Comando |
+|-------------|---------|---------|
+| pip (padrão) | `pyproject.toml` com o grupo (`SUAP_PIP_GROUP`, padrão `prod`) | `cd ${SUAP_DIR} && ${VENV_DIR}/bin/python -m pip install . --group prod` (pip >= 25.1) |
+| pip | arquivo de requisitos (`SUAP_REQUIREMENTS_FILE`, `requirements/production.txt`, `prod.txt` ou `requirements.txt`) | `${VENV_DIR}/bin/python -m pip install -r <arquivo>` |
+| uv (só com `SUAP_PYTHON_PKG=uv` ou venv criado pelo uv) | `pyproject.toml` | `UV_PROJECT_ENVIRONMENT=${VENV_DIR} uv sync --group prod` |
+| uv | sem `pyproject.toml` | `uv pip install --python ${VENV_DIR}/bin/python -r <arquivo>` |
 
-```bash
-cd ${SUAP_DIR}
-git pull
-```
+O `uv` é procurado no PATH, em `~/.cargo/bin`, `~/.local/bin`, `/root/.cargo/bin` e `/root/.local/bin`.
+> **Rollback em falha:** se a instalação falha, o código volta ao commit anterior e os programas são reiniciados.
 
-> **Rollback em falha:** Se `git pull` retorna erro, os serviços são reiniciados
-> (`supervisorctl start all`) e o script encerra com exit 1.
+#### Etapa 7 — Migrate, Collectstatic e Sync Permissions
+Só no papel `app` (ou sem papel). Padrões: migrate e collectstatic = sim, sync_permissions = não.
+- Falha no `migrate`: com `--yes` aborta (restaura o código e reinicia); sem `--yes` pergunta se continua.
 
-#### Etapa 5 — Atualização de Dependências Python
+#### Etapa 8 — Garantia de UID/GID www-data e permissões
+`ensure_www_data_uid_gid` e `chown -R www-data:www-data` em `${SUAP_DIR}`, `${BASE_DIR}/logs` e `${VENV_DIR}`.
 
-O script detecta UV em múltiplos locais antes de executar:
-
-```
-1. Verificar `uv` no PATH
-2. Verificar ~/.cargo/bin/uv → adicionar ao PATH
-3. Verificar ~/.local/bin/uv → adicionar ao PATH
-4. Verificar /root/.cargo/bin/uv → adicionar ao PATH
-5. Verificar /root/.local/bin/uv → adicionar ao PATH
-```
-
-Após localizar UV:
-
-| Cenário | Comando |
-|---------|---------|
-| `pyproject.toml` existe | `UV_PROJECT_ENVIRONMENT=${VENV_DIR} uv sync --group prod` |
-| `requirements/` existe | `uv pip install --python ${VENV_DIR}/bin/python -r requirements/production.txt` |
-| Nenhum encontrado | exit 1 com erro |
-
-> **Rollback em falha:** Se a instalação de dependências falha, os serviços
-> são reiniciados antes do script encerrar.
-
-#### Etapa 6 — Migrate (Opcional)
-
-```
-Prompt: "Executar migrate (python manage.py migrate)? [S/n]"
-- Padrão: Sim (Enter = executar)
-- Se falha no migrate: pergunta se deseja continuar ou abortar
-- Se abortar: reinicia serviços e encerra
-```
-
-#### Etapa 7 — Collectstatic (Opcional)
-
-```
-Prompt: "Executar collectstatic (python manage.py collectstatic --noinput)? [S/n]"
-- Padrão: Sim (Enter = executar)
-```
-
-#### Etapa 8 — Sync Permissions (Opcional)
-
-```
-Prompt: "Executar sync_permissions (python manage.py sync_permissions)? [s/N]"
-- Padrão: Não (Enter = pular)
-```
-
-#### Etapa 9 — Garantia de UID/GID www-data
-
-```bash
-ensure_www_data_uid_gid()
-```
-
-Mesma lógica da Etapa 8 do script de produção (garante UID 33 e GID 33 para
-compatibilidade com suap_deploy). Pulada no macOS.
-
-#### Etapa 10 — Correção de Permissões
-
-```bash
-chown -R www-data:www-data ${SUAP_DIR}
-chown -R www-data:www-data ${BASE_DIR}/logs
-chown -R www-data:www-data ${VENV_DIR}
-```
-
-#### Etapa 11 — Reinício dos Serviços
-
-```bash
-supervisorctl start all
-supervisorctl status
-```
-
-#### Etapa 12 — Resumo Final
-
-Exibe um resumo com checkmarks das ações realizadas e puladas:
-
-```
-Resumo das ações realizadas:
-  ✓ Serviços parados
-  ✓ Código atualizado (git pull)
-  ✓ Dependências Python atualizadas
-  ✓ Migrate executado          (ou "- Migrate pulado")
-  ✓ Collectstatic executado    (ou "- Collectstatic pulado")
-  - sync_permissions pulado    (ou "✓ sync_permissions executado")
-  ✓ Permissões corrigidas
-  ✓ Serviços reiniciados
-```
+#### Etapa 9 — Reinício, status e doctor
+`supervisorctl start <programas>` e `supervisorctl status`; lista os commits aplicados (`git log OLD..HEAD`) e executa `lib/cmd-doctor.sh --no-fetch` (pule com `--no-doctor`). O resumo indica como voltar: `suap-setup host update --rollback`.
 
 ### Implementação compartilhada, papéis e rollback
 Os três `suap-update.sh` são wrappers finos: definem `DISTRO_TYPE` e chamam `suap_update_main` de `lib/update-common.sh`. A atualização descrita nas etapas acima passou a ter:
@@ -893,7 +828,7 @@ Os três `suap-update.sh` são wrappers finos: definem `DISTRO_TYPE` e chamam `s
 | `SUAP_DETECT_ROOT` | Prefixo de raiz usado pela detecção (testes) |
 
 ### `doctor`
-Somente leitura; imprime `[OK]`, `[WARN]` ou `[FAIL]` e sai com código 1 se houver ao menos um FAIL. O único efeito colateral é o `git fetch` (desligável com `--no-fetch`). Verificações:
+Somente leitura; imprime `[OK]`, `[WARN]` ou `[FAIL]` e sai com código 1 se houver ao menos um FAIL. O único efeito colateral é o `git fetch` (desligável com `--no-fetch`), executado sem prompt (BatchMode); com `--ask-key` e `SUAP_GIT_SSH_KEY`, pede a senha da chave por um `ssh-agent` temporário. Verificações:
 - **Comuns:** distro, `.env` legível, caminhos, `SUAP_DIR` como repositório git, branch, commits atrás do remoto, venv e versão do Python (pip ou uv, sem exigir uv), dono `www-data`, UID/GID 33, `settings.py` e `.env` do SUAP, `wkhtmltopdf`.
 - **app:** programa `suap` RUNNING, `run_suap.sh` executável, gunicorn na porta 8000, PostgreSQL, migrations pendentes.
 - **celery:** `celery` no venv e pacote `flower` importável (Flower é o subcomando `celery flower`, não um executável); `celery_worker`, `celery_beat` e `celery_flower` RUNNING, Flower sem `admin:admin`, Redis com AUTH (`redis://:SENHA@host`).
@@ -2035,14 +1970,21 @@ exec $VENV_DIR/bin/gunicorn suap.wsgi:application \
 exec $VENV_DIR/bin/celery -A suap worker \
   --autoscale=$CELERY_MAX_WORKERS,$CELERY_MIN_WORKERS \
   -l INFO \
-  -Q $CELERY_QUEUE
+  -Q $CELERY_QUEUE \
+  [--max-memory-per-child=$CELERY_MAX_MEMORY_PER_CHILD] \
+  [--max-tasks-per-child=$CELERY_MAX_TASKS_PER_CHILD] \
+  [$CELERY_EXTRA_ARGS]
 ```
+As opções entre colchetes só entram na linha se a variável estiver definida.
 
 | Variável | Padrão | Descrição |
 |----------|--------|-----------|
 | `CELERY_MAX_WORKERS` | 5 | Máximo de workers (autoscale) |
 | `CELERY_MIN_WORKERS` | 2 | Mínimo de workers (autoscale) |
 | `CELERY_QUEUE` | `geral,beat` | Filas monitoradas |
+| `CELERY_MAX_MEMORY_PER_CHILD` | *(vazio)* | Opcional: `--max-memory-per-child` (KiB) |
+| `CELERY_MAX_TASKS_PER_CHILD` | *(vazio)* | Opcional: `--max-tasks-per-child` |
+| `CELERY_EXTRA_ARGS` | *(vazio)* | Opcional: argumentos extras (ex.: `--events`) |
 
 #### `run_celery_beat.sh` — Celery Beat (Scheduler)
 
@@ -2096,6 +2038,9 @@ na primeira execução do `setup.sh`.
 | `CELERY_MAX_WORKERS` | Int | `5` | Máximo de workers Celery (autoscale) |
 | `CELERY_MIN_WORKERS` | Int | `2` | Mínimo de workers Celery (autoscale) |
 | `CELERY_QUEUE` | String | `geral,beat` | Filas do Celery (separadas por vírgula) |
+| `CELERY_MAX_MEMORY_PER_CHILD` | Int (KiB) | *(vazio)* | `--max-memory-per-child` do worker; só entra se definido |
+| `CELERY_MAX_TASKS_PER_CHILD` | Int | *(vazio)* | `--max-tasks-per-child` do worker; só entra se definido |
+| `CELERY_EXTRA_ARGS` | String | *(vazio)* | Argumentos livres adicionais do worker |
 
 ### Variáveis Docker
 
@@ -2230,6 +2175,7 @@ Testam funções individuais de `lib/common.sh` em isolamento:
 | `test_dev_flow.bats` | Idempotência, geração de configs, detecção de deps |
 | `test_prod_flow.bats` | Validação de root, menu Supervisor, permissões, clone |
 | `test_interactive_wizard.bats` | Wizard interativo de .env |
+| `test_doctor.bats`, `test_configure.bats`, `test_adopt.bats`, `test_update.bats`, `test_vm_common.bats`, `test_vm_detect.bats`, `test_celery_runner.bats` | `doctor`, `configure`, `host adopt`, `host update` (flags, pip/uv, papéis, rollback, `--ref`, sudo), funções de VM, detecção de configs e o runner do worker |
 | `test_paths.bats`, `test_dispatcher.bats`, `test_release_build.bats`, `test_install.bats`, `test_self_update.bats`, `test_config_migrate.bats` | Comando `suap-setup`, caminhos, release, instalador, `self-update` e `config migrate` (veja "Testes do CLI") |
 
 #### Testes de Propriedade (`tests/property/`)
@@ -2259,6 +2205,8 @@ Validação estática de arquivos de configuração (não executam os scripts):
 | `test_docker.bats` | YAML dos docker-compose, Dockerfiles |
 | `test_dockhand.bats` | Script do Dockhand (source, idempotência, porta) |
 | `test_install_docker.bats` | Script install-docker.sh (cases por distro) |
+| `test_doctor.bats`, `test_adopt.bats`, `test_update_wrappers.bats` | `doctor`, `host adopt` e wrappers do update ponta a ponta em VM fictícia (diretório temporário, `supervisorctl` falso) |
+| `test_stack_scripts.bats` | Scripts de stacks Docker (redis, postgres, arcane, haproxy, minio) com `docker` falso: arquivos gerados, `.env` modo 600, revert em `--dry-run` |
 
 #### Testes de Integração (`tests/integration/`)
 

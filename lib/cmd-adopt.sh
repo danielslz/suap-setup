@@ -88,6 +88,7 @@ _adopt_doctor() {
 }
 adopt_main() {
   local arg_role="" yes=0 prog conf_dir env_file tmp
+  local orig_args=("$@")
   ADOPT_NO_DOCTOR=0
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -147,7 +148,7 @@ adopt_main() {
 
   if [ "${EUID}" -ne 0 ] && [ "${ADOPT_DRY}" != "1" ] && [ "${SUAP_SETUP_NO_SUDO:-}" != "1" ]; then
     msg_action "Elevando permissões com sudo..."
-    exec sudo bash "$0" "$@"
+    exec sudo bash "$0" "${orig_args[@]+"${orig_args[@]}"}"
   fi
 
   echo "${GREEN}=== suap-setup host adopt (papel: ${ADOPT_ROLE}) ===${NO_COLOR}"
