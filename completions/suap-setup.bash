@@ -17,7 +17,7 @@ _suap_setup() {
     host)
       [ "${COMP_CWORD}" -eq 2 ] && COMPREPLY=($(compgen -W "dev prod update adopt redis nginx postgres" -- "${cur}"))
       [ "${COMP_CWORD}" -gt 2 ] && [ "${COMP_WORDS[2]}" = "update" ] && COMPREPLY=($(compgen -W "--yes --migrate --no-migrate --collectstatic --no-collectstatic --sync-permissions --no-sync-permissions --ref --rollback --dry-run --no-doctor --help" -- "${cur}"))
-      [ "${COMP_CWORD}" -gt 2 ] && [ "${COMP_WORDS[2]}" = "adopt" ] && COMPREPLY=($(compgen -W "--role --dry-run --yes --no-doctor --help" -- "${cur}"))
+      [ "${COMP_CWORD}" -gt 2 ] && [ "${COMP_WORDS[2]}" = "adopt" ] && COMPREPLY=($(compgen -W "--role --only --no-env --dry-run --yes --no-doctor --help" -- "${cur}"))
       ;;
     docker)
       [ "${COMP_CWORD}" -eq 2 ] && COMPREPLY=($(compgen -W "dev prod install" -- "${cur}"))

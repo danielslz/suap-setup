@@ -486,7 +486,7 @@ Para VMs já em produção, sem reinstalar nada (uma VM por vez, começando pela
 
 1. `suap-setup configure --detect`: monta o `.env` da VM lendo Supervisor, `run_*.sh`, Nginx e Redis existentes; confirme cada valor. O papel (`app`, `celery`, `app+celery`, `nginx`, `redis`) e o modo ficam em `SUAP_NODE_ROLE` e `SUAP_NODE_MODE`.
 2. `suap-setup doctor`: diagnóstico somente leitura; mostra divergências em relação aos `.conf` e runners do projeto.
-3. `suap-setup host adopt --role <papel> --dry-run` e depois sem `--dry-run`: instala apenas os `.conf` do Supervisor e os `run_*.sh` do papel, com backup dos arquivos substituídos. Opcional: se os seus já funcionam, pode manter os atuais.
+3. `suap-setup host adopt --role <papel> --dry-run` e depois sem `--dry-run`: instala apenas os `.conf` do Supervisor e os `run_*.sh` do papel, com backup dos arquivos substituídos. Para adotar um programa por vez, use `--only` (ex.: `--only celery_worker`); `--no-env` evita criar `${BASE_DIR}/.env`. Opcional: se os seus já funcionam, pode manter os atuais.
 4. `suap-setup host update --dry-run` e `suap-setup host update`.
 
 **Chave SSH com senha:** defina `SUAP_GIT_SSH_KEY=/caminho/da/chave` no `.env` (o `configure` pergunta). O `host update` pede a senha uma vez, em terminal, usando um `ssh-agent` temporário encerrado ao final; a senha não é gravada. O `doctor` não pergunta por padrão: use `suap-setup doctor --ask-key` para o `git fetch`. Sem terminal (cron, CI), use uma deploy key somente leitura sem senha.

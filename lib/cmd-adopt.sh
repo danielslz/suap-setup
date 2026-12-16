@@ -14,9 +14,11 @@ ADOPT_CHANGED_ANY=0
 ADOPT_BACKUP_DIR=""
 ADOPT_DRY=0
 usage() {
-  echo "Uso: suap-setup host adopt [--role R] [--dry-run] [--yes] [--no-doctor]"
+  echo "Uso: suap-setup host adopt [--role R] [--only P[,P...]] [--no-env] [--dry-run] [--yes] [--no-doctor]"
   echo "  --role R       app | celery | app+celery (padrão: SUAP_NODE_ROLE do .env)"
-  echo "  --dry-run      Mostra o que seria feito e não altera nada"
+  echo "  --only P,...   Adota só os programas indicados (ex.: celery_worker); os demais do papel ficam como estão"
+  echo "  --no-env       Não copia o .env central para \${BASE_DIR}/.env"
+  echo "  --dry-run      Mostra o que seria feito e não altera nada (o doctor roda só antes)"
   echo "  --yes          Não pergunta confirmação"
   echo "  --no-doctor    Não executa o doctor antes e depois"
   echo "  -h, --help     Mostra esta ajuda"
@@ -90,6 +92,7 @@ adopt_main() {
   local arg_role="" yes=0 prog conf_dir env_file tmp
   local orig_args=("$@")
   ADOPT_NO_DOCTOR=0
+  local only="" no_env=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --role)
@@ -97,6 +100,12 @@ adopt_main() {
         arg_role="$2"
         shift
         ;;
+      --only)
+        [ $# -ge 2 ] || { msg_error "--only exige um valor."; exit 1; }
+        only="${only:+${only},}$2"
+        shift
+        ;;
+      --no-env) no_env=1 ;;
       --dry-run) ADOPT_DRY=1 ;;
       --yes) yes=1 ;;
       --no-doctor) ADOPT_NO_DOCTOR=1 ;;
@@ -126,6 +135,15 @@ adopt_main() {
   if [ -z "$(suap_role_programs "${ADOPT_ROLE}")" ]; then
     msg_error "O papel '${ADOPT_ROLE}' não usa Supervisor. Use 'suap-setup doctor'."
     exit 1
+  fi
+  if [ -n "${only}" ]; then
+    local sel
+    for sel in ${only//,/ }; do
+      if ! suap_role_programs "${ADOPT_ROLE}" | grep -qx "${sel}"; then
+        msg_error "Programa '${sel}' não pertence ao papel ${ADOPT_ROLE} (use: $(suap_role_programs "${ADOPT_ROLE}" | tr '\n' ' '))."
+        exit 1
+      fi
+    done
   fi
   if [ ! -f "${env_file}" ]; then
     msg_error ".env não encontrado: ${env_file}. Execute 'suap-setup configure' antes."
@@ -170,11 +188,17 @@ adopt_main() {
   # shellcheck disable=SC2064
   trap "rm -rf '${tmp}'" EXIT
   while IFS= read -r prog; do
+    if [ -n "${only}" ] && ! printf '%s\n' ${only//,/ } | grep -qx "${prog}"; then
+      msg_skip "${prog}: fora de --only, mantido como está"
+      continue
+    fi
     render_supervisor_conf "${ADOPT_PROJECT_ROOT}/supervisor/${prog}.conf" "${ADOPT_BASE_DIR}" "${ADOPT_SUAP_DIR}" > "${tmp}/${prog}.conf"
     _adopt_install "${tmp}/${prog}.conf" "${conf_dir%/}/${prog}.conf" 644 conf
     _adopt_install "${ADOPT_PROJECT_ROOT}/supervisor/run_${prog}.sh" "${ADOPT_BASE_DIR}/scripts/run_${prog}.sh" 755 runner
   done < <(suap_role_programs "${ADOPT_ROLE}")
-  if [ "$(readlink -f "${env_file}")" != "$(readlink -f "${ADOPT_BASE_DIR}/.env" 2> /dev/null || echo "${ADOPT_BASE_DIR}/.env")" ]; then
+  if [ "${no_env}" = "1" ]; then
+    msg_skip "--no-env: ${ADOPT_BASE_DIR}/.env não foi tocado"
+  elif [ "$(readlink -f "${env_file}")" != "$(readlink -f "${ADOPT_BASE_DIR}/.env" 2> /dev/null || echo "${ADOPT_BASE_DIR}/.env")" ]; then
     _adopt_install "${env_file}" "${ADOPT_BASE_DIR}/.env" 600 env
   fi
 
@@ -195,7 +219,8 @@ adopt_main() {
     echo "Runners alterados só valem após reiniciar os programas (supervisorctl restart <programa>)."
   fi
 
-  _adopt_doctor "depois"
+  # Em --dry-run nada mudou: o doctor "depois" seria idêntico ao "antes".
+  [ "${ADOPT_DRY}" = "1" ] || _adopt_doctor "depois"
   return 0
 }
 if [ "${SUAP_ADOPT_SOURCE_ONLY:-0}" != "1" ]; then

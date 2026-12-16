@@ -137,3 +137,46 @@ teardown() { rm -rf "$TD"; }
     assert_failure 1
     assert_output --partial "doctor"
 }
+@test "--only adota só o programa indicado e mantém os demais" {
+    printf 'SUAP_NODE_ROLE=celery\nBASE_DIR=%s\nSUAP_DIR=%s/suap\n' "$BASE" "$BASE" > "$SUAP_SETUP_ENV_FILE"
+    run bash "$CMD" --role celery --only celery_worker --no-env --yes --no-doctor
+    assert_success
+    [ -f "$SUAP_SUPERVISOR_CONF_DIR/celery_worker.conf" ]
+    [ -x "$BASE/scripts/run_celery_worker.sh" ]
+    [ ! -f "$SUAP_SUPERVISOR_CONF_DIR/celery_beat.conf" ]
+    [ ! -f "$BASE/scripts/run_celery_beat.sh" ]
+    [ ! -f "$BASE/scripts/run_celery_flower.sh" ]
+    assert_output --partial "celery_beat: fora de --only"
+}
+@test "--no-env não copia o .env para BASE_DIR" {
+    run bash "$CMD" --role app --no-env --yes --no-doctor
+    assert_success
+    [ ! -f "$BASE/.env" ]
+    assert_output --partial "--no-env"
+}
+@test "sem --no-env o .env é copiado (modo 600)" {
+    run bash "$CMD" --role app --yes --no-doctor
+    assert_success
+    [ "$(stat -c %a "$BASE/.env")" = "600" ]
+}
+@test "--only com programa fora do papel sai 1 sem alterar nada" {
+    run bash "$CMD" --role app --only celery_beat --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "não pertence ao papel app"
+    [ -z "$(ls "$SUAP_SUPERVISOR_CONF_DIR")" ]
+}
+@test "--only sem valor sai 1" {
+    run bash "$CMD" --role app --only
+    assert_failure 1
+    assert_output --partial "--only exige"
+}
+@test "--dry-run roda o doctor só uma vez" {
+    run bash "$CMD" --role app --dry-run
+    assert_output --partial "doctor (antes)"
+    refute_output --partial "doctor (depois)"
+}
+@test "sem --dry-run o doctor roda antes e depois" {
+    run bash "$CMD" --role app --yes
+    assert_output --partial "doctor (antes)"
+    assert_output --partial "doctor (depois)"
+}

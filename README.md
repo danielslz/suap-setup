@@ -71,7 +71,7 @@ suap-setup menu
 | `suap-setup docker <dev\|prod\|install>` | Via Docker: SUAP dev, SUAP prod (suap_deploy) e instalação do Docker | `docker/dev/docker-setup.sh`, `docker/prod/docker-setup.sh`, `docker/install-docker.sh` |
 | `suap-setup doctor [--role R] [--mode native\|docker] [--no-fetch] [--ask-key]` | Diagnóstico somente leitura de uma VM (OK/WARN/FAIL; sai com 1 se houver FAIL) | `lib/cmd-doctor.sh` |
 | `suap-setup configure [--detect] [--yes] [--role R] [--mode M] [--dry-run]` | Assistente reexecutável do `.env` da VM; `--detect` pré-preenche a partir do Supervisor, runners, Nginx e Redis existentes | `lib/cmd-configure.sh` |
-| `suap-setup host adopt [--role R] [--dry-run] [--yes]` | Adota uma VM já configurada à mão: instala só os `.conf` do Supervisor e os `run_*.sh` do papel, com backup | `lib/cmd-adopt.sh` |
+| `suap-setup host adopt [--role R] [--only P,...] [--no-env] [--dry-run] [--yes]` | Adota uma VM já configurada à mão: instala só os `.conf` do Supervisor e os `run_*.sh` do papel (ou só dos programas de `--only`, ex.: `celery_worker`), com backup | `lib/cmd-adopt.sh` |
 | `suap-setup stack <redis\|postgres\|dockhand\|arcane\|arcane-agent\|haproxy\|minio>` | Stacks Docker de apoio | `docker/<nome>-setup.sh` |
 | `suap-setup deploy <comando…>` | Opera o suap_deploy sem trocar de pasta (`help` lista os comandos) | `docker/prod/suap-deploy.sh` |
 | `suap-setup node configure [opções]` | Configura o papel de um nó (multi-servidor) | `docker/prod/configure-node.sh` |
