@@ -65,3 +65,15 @@ _val() { awk -F'\t' -v k="$1" '$1==k{print $2; exit}'; }
     assert_success
     assert_output ""
 }
+@test "runners legados: fila no padrão de CELERY_QUEUE, limites por filho e venv do activate" {
+    out="$(vm_detect_runners /srv/legacy)"
+    [ "$(echo "$out" | _val CELERY_QUEUE)" = "geral,fila_exemplo" ]
+    [ "$(echo "$out" | _val CELERY_MAX_MEMORY_PER_CHILD)" = "1500000" ]
+    [ "$(echo "$out" | _val CELERY_MAX_TASKS_PER_CHILD)" = "100" ]
+    [ "$(echo "$out" | _val VENV_DIR)" = "/srv/legacy/env" ]
+    [ "$(echo "$out" | _val CELERY_MAX_WORKERS)" = "4" ]
+}
+@test "runners: linhas comentadas não contam como limites" {
+    out="$(vm_detect_runners /srv/app)"
+    [ -z "$(echo "$out" | _val CELERY_MAX_MEMORY_PER_CHILD)" ]
+}

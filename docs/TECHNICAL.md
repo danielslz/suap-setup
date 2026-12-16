@@ -887,6 +887,7 @@ Os três `suap-update.sh` são wrappers finos: definem `DISTRO_TYPE` e chamam `s
 | `SUAP_PYTHON_PKG` | `pip` ou `uv` (padrão: o detectado no venv) |
 | `SUAP_UPDATE_MIGRATE`, `SUAP_UPDATE_COLLECTSTATIC`, `SUAP_UPDATE_SYNC_PERMISSIONS` | Padrões das etapas opcionais do update |
 | `SUAP_GIT_SSH_KEY` | Caminho da chave SSH do git. Com senha: o update inicia um `ssh-agent` temporário e `ssh-add` pede a senha uma vez no terminal; a senha nunca é gravada. O doctor nunca pergunta (BatchMode), salvo com `--ask-key` |
+| `CELERY_MAX_MEMORY_PER_CHILD`, `CELERY_MAX_TASKS_PER_CHILD`, `CELERY_EXTRA_ARGS` | Opcionais do `run_celery_worker.sh`: `--max-memory-per-child` (KiB), `--max-tasks-per-child` e argumentos livres. Só entram na linha do celery se definidos; o `configure --detect` lê os valores dos runners existentes |
 | `SUAP_PIP_GROUP` | Grupo de `[dependency-groups]` usado em `pip install . --group` (padrão `prod`) |
 | `SUAP_SUPERVISOR_CONF_DIR` | Sobrescreve o diretório de `.conf` do Supervisor (testes e layouts atípicos) |
 | `SUAP_DETECT_ROOT` | Prefixo de raiz usado pela detecção (testes) |

@@ -447,6 +447,8 @@ Variáveis relevantes no `.env`:
 | `CELERY_BROKER_URL` | URL do broker Redis | `redis://<ip-interno-redis>:6379/3` |
 | `CELERY_MIN_WORKERS` | Mínimo de workers Celery | `2` |
 | `CELERY_MAX_WORKERS` | Máximo de workers Celery | `5` |
+| `CELERY_MAX_MEMORY_PER_CHILD` | Recicla o processo filho do worker acima de N KiB (opcional; ex.: `1500000`). Útil contra estouro de memória | vazio (desligado) |
+| `CELERY_MAX_TASKS_PER_CHILD` | Recicla o processo filho após N tarefas (opcional) | vazio (desligado) |
 | `CELERY_FLOWER_AUTH` | Autenticação do painel Flower | Usuário/senha fortes |
 
 > **Atenção de segurança:** o valor padrão de `CELERY_FLOWER_AUTH` é `admin:admin`. Este valor **deve obrigatoriamente ser trocado** em produção, e o painel Flower não deve ficar exposto publicamente — mantenha-o acessível apenas via rede interna/VPN.

@@ -81,7 +81,16 @@ vm_detect_runners() {
       _vd_emit "CELERY_MIN_WORKERS" "${v#*,}" "${f}" 0
     fi
     v="$(grep -oE -- '-Q [A-Za-z0-9_,.-]+' "${f}" | head -n 1 | cut -d' ' -f2)"
-    [ -n "${v}" ] && [ "${v#\$}" = "${v}" ] && _vd_emit "CELERY_QUEUE" "${v}" "${f}" 0
+    # Fila fixa no -Q ou, quando o -Q usa $CELERY_QUEUE, o padrão CELERY_QUEUE=${CELERY_QUEUE:-fila}
+    [ -n "${v}" ] && [ "${v#\$}" != "${v}" ] && v=""
+    [ -n "${v}" ] || v="$(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?CELERY_QUEUE=\$\{CELERY_QUEUE:-([A-Za-z0-9_,.-]+)\}.*/\2/p' "${f}" | head -n 1 || true)"
+    [ -n "${v}" ] && _vd_emit "CELERY_QUEUE" "${v}" "${f}" 0
+    v="$(grep -vE '^[[:space:]]*#' "${f}" | grep -oE -- '--max-memory-per-child[ =][0-9]+' | head -n 1 | grep -oE '[0-9]+$' || true)"
+    [ -n "${v}" ] && _vd_emit "CELERY_MAX_MEMORY_PER_CHILD" "${v}" "${f}" 0
+    v="$(grep -vE '^[[:space:]]*#' "${f}" | grep -oE -- '--max-tasks-per-child[ =][0-9]+' | head -n 1 | grep -oE '[0-9]+$' || true)"
+    [ -n "${v}" ] && _vd_emit "CELERY_MAX_TASKS_PER_CHILD" "${v}" "${f}" 0
+    v="$(grep -vE '^[[:space:]]*#' "${f}" | sed -nE 's#^[[:space:]]*(source|\.)[[:space:]]+([^ ]+)/bin/activate.*#\2#p' | head -n 1 || true)"
+    [ -n "${v}" ] && _vd_emit "VENV_DIR" "${v}" "${f}" 0
   fi
   f="${r}${base}/scripts/run_celery_flower.sh"
   if [ -f "${f}" ]; then
