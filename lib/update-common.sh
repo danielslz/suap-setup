@@ -17,6 +17,7 @@ _UPD_F_SYNC=""
 _UPD_PROGRAMS=()
 _UPD_RESTART_FLOWER=0
 _UPD_NO_HOOKS=0
+_UPD_FORCE=0
 _UPD_FLOWER_SKIPPED=0
 
 _upd_usage() {
@@ -26,7 +27,8 @@ _upd_usage() {
   echo "  --collectstatic | --no-collectstatic"
   echo "  --sync-permissions | --no-sync-permissions"
   echo "  --restart-flower               Reinicia também o celery_flower (por padrão ele só reinicia se as dependências dele mudarem)"
-  echo "  --no-hooks                     Não executa SUAP_UPDATE_POST_COLLECTSTATIC_HOOK"
+  echo "  --no-hooks                     Não executa SUAP_UPDATE_POST_CODE_HOOK nem SUAP_UPDATE_POST_COLLECTSTATIC_HOOK"
+  echo "  --force                        Executa o fluxo completo mesmo se o código já estiver atualizado"
   echo "  --ref <tag|branch>             Atualiza para a tag/branch indicada (git fetch + checkout)"
   echo "  --rollback                     Volta ao commit salvo antes da última atualização"
   echo "  --dry-run                      Mostra o que seria feito, sem alterar nada"
@@ -199,18 +201,18 @@ _upd_flower_sig() {
 }
 # _upd_check_hook(arquivo): executável, e (como root) do root e sem escrita para grupo/outros.
 _upd_check_hook() {
-  local h="${1}" mode
+  local h="${1}" var="${2:-hook}" mode
   if [ ! -f "${h}" ] || [ ! -x "${h}" ]; then
-    msg_error "Hook ${h} não existe ou não é executável (SUAP_UPDATE_POST_COLLECTSTATIC_HOOK)."
+    msg_error "Hook ${h} não existe ou não é executável (${var})."
     return 1
   fi
   mode="$(stat -c %a "${h}" 2> /dev/null || echo 777)"
   if [ $((8#${mode} & 8#022)) -ne 0 ]; then
-    msg_error "Hook ${h} é gravável por grupo/outros (modo ${mode}); ele roda como root. Corrija: chmod go-w ${h}"
+    msg_error "Hook ${h} (${var}) é gravável por grupo/outros (modo ${mode}); ele roda como root. Corrija: chmod go-w ${h}"
     return 1
   fi
   if [ "${EUID}" -eq 0 ] && [ "$(stat -c %u "${h}" 2> /dev/null)" != "0" ]; then
-    msg_error "Hook ${h} não pertence ao root; ele roda como root. Corrija: chown root ${h}"
+    msg_error "Hook ${h} (${var}) não pertence ao root; ele roda como root. Corrija: chown root ${h}"
     return 1
   fi
 }
@@ -292,6 +294,7 @@ suap_update_main() {
       --no-sync-permissions) _UPD_F_SYNC=no ;;
       --restart-flower) _UPD_RESTART_FLOWER=1 ;;
       --no-hooks) _UPD_NO_HOOKS=1 ;;
+      --force) _UPD_FORCE=1 ;;
       --ref)
         if [ $# -lt 2 ]; then
           msg_error "--ref requer um valor (tag ou branch)."
@@ -385,10 +388,16 @@ suap_update_main() {
     return 0
   fi
 
-  local hook="${SUAP_UPDATE_POST_COLLECTSTATIC_HOOK:-}"
-  [ "${_UPD_NO_HOOKS}" = "1" ] && hook=""
+  local hook="${SUAP_UPDATE_POST_COLLECTSTATIC_HOOK:-}" hook_code="${SUAP_UPDATE_POST_CODE_HOOK:-}"
+  if [ "${_UPD_NO_HOOKS}" = "1" ]; then
+    hook=""
+    hook_code=""
+  fi
   if [ -n "${hook}" ]; then
-    _upd_check_hook "${hook}" || exit 1
+    _upd_check_hook "${hook}" SUAP_UPDATE_POST_COLLECTSTATIC_HOOK || exit 1
+  fi
+  if [ -n "${hook_code}" ]; then
+    _upd_check_hook "${hook_code}" SUAP_UPDATE_POST_CODE_HOOK || exit 1
   fi
   local do_migrate do_collect do_sync gate=1
   case "${role}" in celery) gate=0 ;; esac
@@ -409,6 +418,25 @@ suap_update_main() {
     # Antes de parar qualquer serviço: se a chave SSH tem senha, ela é pedida agora (uma vez).
     trap git_ssh_cleanup EXIT
     git_ssh_prepare 1 || exit 1
+  fi
+  # Nada a fazer: código já no commit do remoto (evita parar/reiniciar serviços à toa). --force ignora.
+  if [ "${_UPD_FORCE}" != "1" ]; then
+    if [ "${_UPD_DRY}" != "1" ] && ! git fetch --tags --quiet; then
+      msg_error "Falha ao buscar referências (git fetch). Nenhum serviço foi parado."
+      exit 1
+    fi
+    local uptodate=0 target
+    if [ -n "${_UPD_REF}" ]; then
+      target="$(git rev-parse -q --verify "${_UPD_REF}^{commit}" 2> /dev/null || true)"
+      [ -n "${target}" ] && [ "${target}" = "$(git rev-parse HEAD)" ] && uptodate=1
+    elif git rev-parse --verify -q '@{u}' > /dev/null 2>&1; then
+      [ "$(git rev-list --count 'HEAD..@{u}' 2> /dev/null || echo 1)" = "0" ] && uptodate=1
+    fi
+    if [ "${uptodate}" = "1" ]; then
+      msg_action "O código já está atualizado ($(git rev-parse --short HEAD)). Nada a fazer; nenhum serviço foi tocado."
+      echo "Use --force para executar o fluxo completo (dependências, migrate, collectstatic, reinício) mesmo assim."
+      exit 0
+    fi
   fi
   _UPD_OLD="$(git rev-parse HEAD)"
   _UPD_OLD_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
@@ -451,6 +479,15 @@ suap_update_main() {
     echo ""
     msg_action "Commits aplicados:"
     git log --oneline "${_UPD_OLD}..HEAD"
+  fi
+  if [ -n "${hook_code}" ]; then
+    msg_action "Executando hook pós-código: ${hook_code}"
+    if ! _upd_run_hook "${hook_code}"; then
+      msg_error "O hook ${hook_code} falhou."
+      if [ "${_UPD_YES}" = "1" ] || ! ask_yes_no "Deseja continuar mesmo assim?" n; then
+        _upd_fail "Abortando."
+      fi
+    fi
   fi
 
   # --- migrate / collectstatic / sync_permissions ---

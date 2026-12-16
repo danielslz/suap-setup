@@ -769,6 +769,9 @@ fi
 #### Etapa 4 — Parada de Serviços
 Grava o commit atual (`update-rollback` no diretório de estado) e para os programas do Supervisor do papel (`supervisorctl stop <programas>`); sem papel, `stop all`.
 
+#### Etapa 4.5 — Já atualizado?
+Antes de parar qualquer serviço (sem `--dry-run`), o update faz `git fetch --tags`; se falhar, sai com erro sem tocar em nada. Se `HEAD` já é o commit do upstream (`git rev-list --count HEAD..@{u}` = 0), ou o commit de `--ref`, imprime "O código já está atualizado" e **encerra com sucesso**, sem reiniciar serviços. `--force` pula essa checagem. Em `--dry-run` a checagem usa só as referências já buscadas.
+
 #### Etapa 5 — Atualização do Código-fonte
 `git pull`, ou `git fetch --tags` + `git checkout <ref>` com `--ref`. Em `--dry-run` só mostra o comando e os commits já buscados.
 > **Rollback em falha:** falha em `git fetch`/`checkout`/`pull` restaura o commit anterior, reinicia os programas e sai com exit 1.
@@ -783,6 +786,16 @@ Grava o commit atual (`update-rollback` no diretório de estado) e para os progr
 
 O `uv` é procurado no PATH, em `~/.cargo/bin`, `~/.local/bin`, `/root/.cargo/bin` e `/root/.local/bin`.
 > **Rollback em falha:** se a instalação falha, o código volta ao commit anterior e os programas são reiniciados.
+
+#### Hook pós-código (`SUAP_UPDATE_POST_CODE_HOOK`)
+Executado logo depois do `git pull` e da instalação das dependências, antes de migrate/collectstatic, em qualquer papel. Mesmas garantias do hook pós-collectstatic (validado antes de parar serviços, roda no `SUAP_DIR`, recebe `SUAP_UPDATE_ROLE`, `SUAP_UPDATE_OLD_COMMIT` e `SUAP_UPDATE_NEW_COMMIT`, falha segue a regra do migrate, `--no-hooks`). Exemplo de uso: gravar a tag mais recente em um arquivo de versão do ambiente (valores fictícios):
+```bash
+#!/bin/bash
+set -euo pipefail
+cd "${SUAP_DIR}"
+git describe --tags --abbrev=0 > versao.txt
+chown www-data:www-data versao.txt
+```
 
 #### Etapa 7 — Migrate, Collectstatic, Hook e Sync Permissions
 `migrate` e `sync_permissions` só no papel `app` (ou sem papel). `collectstatic` roda em `app` (padrão sim) e também em `celery` (padrão **não**; relatórios em PDF gerados pelo worker precisam dos estáticos, então ative com `SUAP_UPDATE_COLLECTSTATIC=yes` ou `--collectstatic`). Padrões em `app`: collectstatic = sim; **migrate = não** (só com `--migrate` ou `SUAP_UPDATE_MIGRATE=yes` no `.env`, o que permite deixar uma VM `app` sempre aplicando as migrations e as demais nunca) e sync_permissions = não.
@@ -831,6 +844,7 @@ Os três `suap-update.sh` são wrappers finos: definem `DISTRO_TYPE` e chamam `s
 | `SUAP_PYTHON_PKG` | `pip` ou `uv` (padrão: o detectado no venv) |
 | `SUAP_UPDATE_MIGRATE`, `SUAP_UPDATE_COLLECTSTATIC`, `SUAP_UPDATE_SYNC_PERMISSIONS` | Padrões das etapas opcionais do update (no papel `celery` só o collectstatic existe; padrão `no`) |
 | `SUAP_UPDATE_POST_COLLECTSTATIC_HOOK` | Script executado depois do collectstatic (ver "Hook pós-collectstatic") |
+| `SUAP_UPDATE_POST_CODE_HOOK` | Script executado depois do código e das dependências, antes de migrate/collectstatic, em qualquer papel (ver "Hook pós-código") |
 | `SUAP_UPDATE_RESTART_FLOWER` | `yes` reinicia o `celery_flower` em toda atualização |
 | `SUAP_GIT_SSH_KEY` | Caminho da chave SSH do git. Com senha: o update inicia um `ssh-agent` temporário e `ssh-add` pede a senha uma vez no terminal; a senha nunca é gravada. O doctor nunca pergunta (BatchMode), salvo com `--ask-key` |
 | `CELERY_MAX_MEMORY_PER_CHILD`, `CELERY_MAX_TASKS_PER_CHILD`, `CELERY_EXTRA_ARGS` | Opcionais do `run_celery_worker.sh`: `--max-memory-per-child` (KiB), `--max-tasks-per-child` e argumentos livres. Só entram na linha do celery se definidos; o `configure --detect` lê os valores dos runners existentes |

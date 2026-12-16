@@ -23,6 +23,7 @@ case "$1" in
     esac ;;
   pull) [ -z "${GIT_PULL_FAIL:-}" ] || exit 1; touch "$TD_PULLED" ;;
   fetch) [ -z "${GIT_FETCH_FAIL:-}" ] || exit 1 ;;
+  rev-list) echo "${GIT_PENDING:-1}" ;;
   status) [ -z "${GIT_DIRTY:-}" ] || echo " M x" ;;
 esac
 exit 0
@@ -236,11 +237,11 @@ envset() { printf '%s\n' "$@" >> "$SUAP_SETUP_ENV_FILE"; }
     assert_output --partial "--ref requer"
     ! grep -q 'supervisorctl stop' "$CALLS"
 }
-@test "--ref: falha no fetch reinicia programas e sai 1" {
+@test "falha no git fetch inicial sai 1 antes de parar qualquer serviço" {
     GIT_FETCH_FAIL=1 run bash "$W" --yes --no-doctor --ref v1.2.3
     assert_failure 1
-    grep -qx 'supervisorctl start all' "$CALLS"
-    ! grep -q 'm pip' "$CALLS"
+    assert_output --partial "Nenhum serviço foi parado"
+    ! grep -q 'supervisorctl' "$CALLS"
 }
 @test "falha do migrate com --yes aborta, restaura o código e reinicia" {
     envset SUAP_NODE_ROLE=app
@@ -452,4 +453,93 @@ mkhook() {
     run bash "$W" --yes --no-doctor
     assert_success
     ! grep -q 'manage.py migrate' "$CALLS"
+}
+# ---------- já atualizado / --force ----------
+@test "código já atualizado: nada a fazer, nenhum serviço é tocado" {
+    envset SUAP_NODE_ROLE=app
+    GIT_PENDING=0 run bash "$W" --yes --no-doctor
+    assert_success
+    assert_output --partial "já está atualizado"
+    ! grep -q 'supervisorctl' "$CALLS"
+    ! grep -q 'm pip install' "$CALLS"
+    ! grep -q 'manage.py' "$CALLS"
+}
+@test "--force executa o fluxo completo mesmo já atualizado" {
+    envset SUAP_NODE_ROLE=app
+    GIT_PENDING=0 run bash "$W" --yes --no-doctor --force
+    assert_success
+    grep -qx 'supervisorctl stop suap' "$CALLS"
+    grep -q 'm pip install' "$CALLS"
+}
+@test "--dry-run também avisa que já está atualizado (sem fetch)" {
+    envset SUAP_NODE_ROLE=app
+    GIT_PENDING=0 run bash "$W" --yes --no-doctor --dry-run
+    assert_success
+    assert_output --partial "já está atualizado"
+    ! grep -q '^git fetch' "$CALLS"
+}
+@test "com commits pendentes o fluxo segue normalmente" {
+    envset SUAP_NODE_ROLE=app
+    GIT_PENDING=3 run bash "$W" --yes --no-doctor
+    assert_success
+    grep -qx 'supervisorctl stop suap' "$CALLS"
+}
+# ---------- hook pós-código ----------
+mkcodehook() {
+    CODEHOOK="$TD/codehook.sh"
+    printf '#!/bin/bash\necho "codehook new=$SUAP_UPDATE_NEW_COMMIT dir=$(pwd)" >> "$CALLS"\n%s\n' "${1:-exit 0}" > "$CODEHOOK"
+    chmod 755 "$CODEHOOK"
+    envset "SUAP_UPDATE_POST_CODE_HOOK=$CODEHOOK"
+}
+@test "hook pós-código roda depois do git pull e das dependências, antes do migrate" {
+    mkcodehook
+    envset SUAP_NODE_ROLE=app SUAP_UPDATE_MIGRATE=yes
+    run bash "$W" --yes --no-doctor
+    assert_success
+    assert_output --partial "hook pós-código"
+    grep -q "codehook new=bbb222 dir=$BASE_DIR/suap" "$CALLS"
+    l_pull=$(grep -n '^git pull' "$CALLS" | head -1 | cut -d: -f1)
+    l_hook=$(grep -n '^codehook' "$CALLS" | head -1 | cut -d: -f1)
+    l_mig=$(grep -n 'manage.py migrate' "$CALLS" | head -1 | cut -d: -f1)
+    [ "$l_pull" -lt "$l_hook" ]
+    [ "$l_hook" -lt "$l_mig" ]
+}
+@test "hook pós-código roda em qualquer papel, inclusive celery" {
+    mkcodehook
+    envset SUAP_NODE_ROLE=celery
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -q '^codehook' "$CALLS"
+}
+@test "falha do hook pós-código com --yes aborta, restaura o código e reinicia" {
+    mkcodehook "exit 5"
+    envset SUAP_NODE_ROLE=app
+    run bash "$W" --yes --no-doctor
+    assert_failure 1
+    grep -q 'git reset -q --hard aaa111' "$CALLS"
+    grep -qx 'supervisorctl start suap' "$CALLS"
+    ! grep -q 'manage.py' "$CALLS"
+}
+@test "hook pós-código inválido é recusado antes de parar serviços" {
+    mkcodehook
+    chmod 777 "$CODEHOOK"
+    envset SUAP_NODE_ROLE=app
+    run bash "$W" --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "SUAP_UPDATE_POST_CODE_HOOK"
+    ! grep -q 'supervisorctl stop' "$CALLS"
+}
+@test "--no-hooks ignora também o hook pós-código" {
+    mkcodehook
+    envset SUAP_NODE_ROLE=app
+    run bash "$W" --yes --no-doctor --no-hooks
+    assert_success
+    ! grep -q '^codehook' "$CALLS"
+}
+@test "--dry-run mostra o hook pós-código sem executá-lo" {
+    mkcodehook
+    envset SUAP_NODE_ROLE=app
+    run bash "$W" --yes --no-doctor --dry-run
+    assert_output --partial "DRY-RUN: hook $CODEHOOK"
+    ! grep -q '^codehook' "$CALLS"
 }
