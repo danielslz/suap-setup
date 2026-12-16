@@ -471,9 +471,9 @@ Fluxo executado automaticamente:
 1. Para os serviços do Supervisor do papel da VM (`SUAP_NODE_ROLE`);
 2. Atualiza o código-fonte (`git pull` ou `--ref <tag|branch>`), guardando o commit anterior;
 3. Atualiza dependências Python com o gerenciador do venv: `pip` por padrão (`pip install . --group prod` se o `pyproject.toml` tiver o grupo, com pip >= 25.1; senão `requirements/production.txt`), `uv` só se configurado (`SUAP_PYTHON_PKG=uv`);
-4. Roda `migrate` e `collectstatic` (apenas no papel `app`) e, opcionalmente, `sync_permissions`, conforme flags, `SUAP_UPDATE_*` ou pergunta;
+4. Roda `migrate` e `collectstatic` (papel `app`) e, opcionalmente, `sync_permissions`, conforme flags, `SUAP_UPDATE_*` ou pergunta. No papel `celery` só existe o `collectstatic` (padrão `não`; ative com `SUAP_UPDATE_COLLECTSTATIC=yes` se os relatórios em PDF gerados pelo worker precisam dos estáticos). Se `SUAP_UPDATE_POST_COLLECTSTATIC_HOOK` apontar para um script, ele roda logo depois, por exemplo para copiar os estáticos para um bucket S3 (veja "Hook pós-collectstatic" em [TECHNICAL.md](TECHNICAL.md));
 5. Corrige permissões dos diretórios (`chown www-data`);
-6. Reinicia os serviços do Supervisor;
+6. Reinicia os serviços do Supervisor. O `celery_flower` fica de fora, porque não carrega o código do SUAP; ele só reinicia se as dependências dele mudarem ou com `--restart-flower`;
 7. Exibe status, resumo, o `git log` do que mudou e roda o `doctor`.
 
 Flags: `--yes`, `--migrate|--no-migrate`, `--collectstatic|--no-collectstatic`, `--sync-permissions|--no-sync-permissions`, `--ref`, `--rollback`, `--dry-run`, `--no-doctor`. Em produção, comece sempre por `suap-setup host update --dry-run`.

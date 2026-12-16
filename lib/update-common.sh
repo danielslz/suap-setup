@@ -15,6 +15,9 @@ _UPD_F_MIGRATE=""
 _UPD_F_COLLECT=""
 _UPD_F_SYNC=""
 _UPD_PROGRAMS=()
+_UPD_RESTART_FLOWER=0
+_UPD_NO_HOOKS=0
+_UPD_FLOWER_SKIPPED=0
 
 _upd_usage() {
   echo "Uso: suap-setup host update [opções]"
@@ -22,6 +25,8 @@ _upd_usage() {
   echo "  --migrate | --no-migrate"
   echo "  --collectstatic | --no-collectstatic"
   echo "  --sync-permissions | --no-sync-permissions"
+  echo "  --restart-flower               Reinicia também o celery_flower (por padrão ele só reinicia se as dependências dele mudarem)"
+  echo "  --no-hooks                     Não executa SUAP_UPDATE_POST_COLLECTSTATIC_HOOK"
   echo "  --ref <tag|branch>             Atualiza para a tag/branch indicada (git fetch + checkout)"
   echo "  --rollback                     Volta ao commit salvo antes da última atualização"
   echo "  --dry-run                      Mostra o que seria feito, sem alterar nada"
@@ -187,6 +192,40 @@ _upd_fix_perms() {
   chown -R www-data:www-data "${VENV_DIR}"
 }
 
+# _upd_flower_sig: assinatura das dependências que o Flower carrega (vazia se pip não estiver no venv).
+_upd_flower_sig() {
+  "${VENV_DIR}/bin/python" -m pip list --format=freeze 2> /dev/null \
+    | grep -iE '^(flower|celery|kombu|tornado|redis|billiard|vine|humanize|prometheus[-_]client)==' | sort | tr '\n' ' ' || true
+}
+# _upd_check_hook(arquivo): executável, e (como root) do root e sem escrita para grupo/outros.
+_upd_check_hook() {
+  local h="${1}" mode
+  if [ ! -f "${h}" ] || [ ! -x "${h}" ]; then
+    msg_error "Hook ${h} não existe ou não é executável (SUAP_UPDATE_POST_COLLECTSTATIC_HOOK)."
+    return 1
+  fi
+  mode="$(stat -c %a "${h}" 2> /dev/null || echo 777)"
+  if [ $((8#${mode} & 8#022)) -ne 0 ]; then
+    msg_error "Hook ${h} é gravável por grupo/outros (modo ${mode}); ele roda como root. Corrija: chmod go-w ${h}"
+    return 1
+  fi
+  if [ "${EUID}" -eq 0 ] && [ "$(stat -c %u "${h}" 2> /dev/null)" != "0" ]; then
+    msg_error "Hook ${h} não pertence ao root; ele roda como root. Corrija: chown root ${h}"
+    return 1
+  fi
+}
+# _upd_run_hook(arquivo): executa no SUAP_DIR com variáveis da atualização; em --dry-run só mostra.
+_upd_run_hook() {
+  if [ "${_UPD_DRY}" = "1" ]; then
+    echo "DRY-RUN: hook ${1}"
+    return 0
+  fi
+  (
+    cd "${SUAP_DIR}" || exit 1
+    SUAP_UPDATE_ROLE="${SUAP_NODE_ROLE:-}" SUAP_UPDATE_OLD_COMMIT="${_UPD_OLD:-}" \
+      SUAP_UPDATE_NEW_COMMIT="$(git rev-parse HEAD 2> /dev/null)" "${1}" < /dev/null
+  )
+}
 _upd_doctor() {
   [ "${_UPD_NO_DOCTOR}" = "1" ] && return 0
   echo ""
@@ -251,6 +290,8 @@ suap_update_main() {
       --no-collectstatic) _UPD_F_COLLECT=no ;;
       --sync-permissions) _UPD_F_SYNC=yes ;;
       --no-sync-permissions) _UPD_F_SYNC=no ;;
+      --restart-flower) _UPD_RESTART_FLOWER=1 ;;
+      --no-hooks) _UPD_NO_HOOKS=1 ;;
       --ref)
         if [ $# -lt 2 ]; then
           msg_error "--ref requer um valor (tag ou branch)."
@@ -295,8 +336,17 @@ suap_update_main() {
     while IFS= read -r prog; do
       [ -n "${prog}" ] && _UPD_PROGRAMS+=("${prog}")
     done < <(suap_role_programs "${role}")
+    # O Flower não carrega o código do SUAP: só é reiniciado se as dependências dele mudarem (ou com --restart-flower).
+    if [ "${_UPD_RESTART_FLOWER}" != "1" ] && [ "${SUAP_UPDATE_RESTART_FLOWER:-}" != "yes" ]; then
+      local kept=()
+      for prog in "${_UPD_PROGRAMS[@]+"${_UPD_PROGRAMS[@]}"}"; do
+        if [ "${prog}" = "celery_flower" ]; then _UPD_FLOWER_SKIPPED=1; else kept+=("${prog}"); fi
+      done
+      _UPD_PROGRAMS=("${kept[@]+"${kept[@]}"}")
+    fi
   fi
 
+  export BASE_DIR SUAP_DIR VENV_DIR
   if [ ! -d "${SUAP_DIR}" ]; then
     msg_error "Diretório do SUAP não encontrado: ${SUAP_DIR}"
     exit 1
@@ -335,6 +385,11 @@ suap_update_main() {
     return 0
   fi
 
+  local hook="${SUAP_UPDATE_POST_COLLECTSTATIC_HOOK:-}"
+  [ "${_UPD_NO_HOOKS}" = "1" ] && hook=""
+  if [ -n "${hook}" ]; then
+    _upd_check_hook "${hook}" || exit 1
+  fi
   local do_migrate do_collect do_sync gate=1
   case "${role}" in celery) gate=0 ;; esac
   if [ "${gate}" = "1" ]; then
@@ -343,7 +398,10 @@ suap_update_main() {
     do_sync="$(_upd_choice "${_UPD_F_SYNC}" "${SUAP_UPDATE_SYNC_PERMISSIONS:-}" n "Executar sync_permissions (python manage.py sync_permissions)?")"
   else
     do_migrate=no
-    do_collect=no
+    do_collect="$(_upd_choice "${_UPD_F_COLLECT}" "${SUAP_UPDATE_COLLECTSTATIC:-}" n "Executar collectstatic (python manage.py collectstatic --noinput)?")"
+    if [ "${_UPD_F_MIGRATE}" = "yes" ] || [ "${_UPD_F_SYNC}" = "yes" ]; then
+      msg_skip "Papel celery: migrate e sync_permissions não se aplicam (rode-os na VM app)."
+    fi
     do_sync=no
   fi
 
@@ -384,7 +442,10 @@ suap_update_main() {
   fi
 
   # --- Dependências ---
+  local sig_before="" sig_after=""
+  [ "${_UPD_DRY}" = "1" ] || sig_before="$(_upd_flower_sig)"
   _upd_deps || _upd_fail "Falha na atualização de dependências Python."
+  [ "${_UPD_DRY}" = "1" ] || sig_after="$(_upd_flower_sig)"
 
   if [ "${_UPD_DRY}" != "1" ]; then
     echo ""
@@ -410,9 +471,23 @@ suap_update_main() {
   fi
   if [ "${do_collect}" = "yes" ]; then
     msg_action "Executando collectstatic..."
-    _upd_do "${py}" manage.py collectstatic --noinput
-  elif [ "${gate}" = "1" ]; then
-    msg_skip "Collectstatic pulado."
+    if ! _upd_do "${py}" manage.py collectstatic --noinput; then
+      msg_error "O collectstatic falhou."
+      if [ "${_UPD_YES}" = "1" ] || ! ask_yes_no "Deseja continuar mesmo assim?" n; then
+        _upd_fail "Abortando."
+      fi
+    elif [ -n "${hook}" ]; then
+      msg_action "Executando hook pós-collectstatic: ${hook}"
+      if ! _upd_run_hook "${hook}"; then
+        msg_error "O hook ${hook} falhou."
+        if [ "${_UPD_YES}" = "1" ] || ! ask_yes_no "Deseja continuar mesmo assim?" n; then
+          _upd_fail "Abortando."
+        fi
+      fi
+    fi
+  else
+    [ -n "${hook}" ] && msg_skip "Hook pós-collectstatic não executado (collectstatic pulado)."
+    [ "${gate}" = "1" ] && msg_skip "Collectstatic pulado."
   fi
   if [ "${do_sync}" = "yes" ]; then
     msg_action "Executando sync_permissions..."
@@ -424,6 +499,16 @@ suap_update_main() {
   _upd_fix_perms
   msg_action "Reiniciando serviços do Supervisor..."
   _upd_start
+  if [ "${_UPD_FLOWER_SKIPPED}" = "1" ]; then
+    if [ "${_UPD_DRY}" = "1" ]; then
+      msg_skip "celery_flower não é reiniciado (não carrega o código do SUAP); só se as dependências dele mudarem (--restart-flower força)."
+    elif [ "${sig_before}" != "${sig_after}" ]; then
+      msg_action "Dependências do Flower/Celery mudaram: reiniciando celery_flower..."
+      supervisorctl restart celery_flower
+    else
+      msg_skip "celery_flower não reiniciado (não carrega o código do SUAP; dependências inalteradas)."
+    fi
+  fi
   _upd_status
 
   echo ""

@@ -211,7 +211,9 @@ Todas as variáveis compartilhadas entre os scripts são definidas no arquivo `.
 | `SUAP_REQUIREMENTS_FILE` | Arquivo de requisitos do pip (quando não há grupo no `pyproject.toml`) | — | `requirements/production.txt` |
 | `SUAP_GIT_BRANCH` | Branch esperada do SUAP (o doctor avisa se diferir) | — | *(vazio)* |
 | `SUAP_GIT_SSH_KEY` | Chave SSH do git; se tiver senha, o update a pede uma vez por execução (nunca é gravada) | — | *(chave padrão do usuário)* |
-| `SUAP_UPDATE_MIGRATE`, `SUAP_UPDATE_COLLECTSTATIC`, `SUAP_UPDATE_SYNC_PERMISSIONS` | Padrões `yes`/`no` das etapas opcionais do `host update` | — | `yes` / `yes` / `no` |
+| `SUAP_UPDATE_MIGRATE`, `SUAP_UPDATE_COLLECTSTATIC`, `SUAP_UPDATE_SYNC_PERMISSIONS` | Padrões `yes`/`no` das etapas opcionais do `host update` (no papel `celery` só o collectstatic existe, padrão `no`) | — | `yes` / `yes` / `no` |
+| `SUAP_UPDATE_POST_COLLECTSTATIC_HOOK` | Caminho de um script executado pelo `host update` logo depois do collectstatic (ex.: copiar os estáticos para o S3). Opcional | — | *(nenhum)* |
+| `SUAP_UPDATE_RESTART_FLOWER` | `yes` reinicia o `celery_flower` em toda atualização (por padrão só quando as dependências dele mudam) | — | *(vazio)* |
 | `SUAP_IMAGE` | Imagem Docker do SUAP no registry | — | *(solicitado pelo wizard no Docker dev)* |
 | `SUAP_PDF_IMAGE` | Imagem Docker do serviço de PDF | — | *(solicitado pelo wizard no Docker dev)* |
 | `SUAP_AI_IMAGE` | Imagem Docker do serviço de IA | — | *(solicitado pelo wizard no Docker dev)* |
@@ -310,13 +312,13 @@ Os scripts de atualização (`deb/suap-update.sh`, `rpm/suap-update.sh`, `arch/s
 1. Parar os serviços do Supervisor do papel da VM (ou todos, se o papel não estiver definido)
 2. Atualizar código-fonte (`git pull`, ou `git fetch` + checkout de `--ref <tag|branch>`), gravando o commit anterior para rollback
 3. Atualizar dependências Python com o gerenciador já usado pelo venv: **pip** por padrão (`pip install . --group prod` quando o `pyproject.toml` tem o grupo em `[dependency-groups]`, exige pip >= 25.1; senão `requirements/production.txt`); **uv** só quando `SUAP_PYTHON_PKG=uv` ou quando o venv foi criado pelo uv. O script nunca troca o gerenciador sozinho
-4. `migrate` e `collectstatic` (somente no papel `app`; pergunta ou segue a flag/`SUAP_UPDATE_*`)
+4. `migrate` e `collectstatic` (papel `app`; pergunta ou segue a flag/`SUAP_UPDATE_*`). No papel `celery` só o `collectstatic` existe (padrão `no`; ative com `SUAP_UPDATE_COLLECTSTATIC=yes` se os relatórios PDF precisam dos estáticos). Se `SUAP_UPDATE_POST_COLLECTSTATIC_HOOK` apontar para um script, ele roda logo depois (ex.: copiar os estáticos para o S3)
 5. `sync_permissions` (opcional)
 6. Garantir UID/GID 33 do `www-data` e corrigir permissões (`chown www-data`)
-7. Reiniciar os serviços do Supervisor
+7. Reiniciar os serviços do Supervisor. O `celery_flower` não é parado nem reiniciado (não carrega o código do SUAP); ele só reinicia se as dependências dele (flower, celery, kombu, tornado, redis…) mudarem, ou com `--restart-flower`
 8. Exibir status, resumo e o `git log` do que mudou, e rodar o `doctor` (use `--no-doctor` para pular)
 
-Flags: `--yes`, `--migrate`/`--no-migrate`, `--collectstatic`/`--no-collectstatic`, `--sync-permissions`/`--no-sync-permissions`, `--ref`, `--rollback`, `--dry-run`, `--no-doctor`. Ordem de resolução de cada etapa: flag > `SUAP_UPDATE_MIGRATE`/`SUAP_UPDATE_COLLECTSTATIC`/`SUAP_UPDATE_SYNC_PERMISSIONS` no `.env` > pergunta.
+Flags: `--yes`, `--migrate`/`--no-migrate`, `--collectstatic`/`--no-collectstatic`, `--sync-permissions`/`--no-sync-permissions`, `--restart-flower`, `--no-hooks`, `--ref`, `--rollback`, `--dry-run`, `--no-doctor`. Ordem de resolução de cada etapa: flag > `SUAP_UPDATE_MIGRATE`/`SUAP_UPDATE_COLLECTSTATIC`/`SUAP_UPDATE_SYNC_PERMISSIONS` no `.env` > pergunta.
 
 > **Rollback automático em falhas:** Se o `git pull` ou a instalação de dependências falhar, o código volta ao commit anterior e os serviços são reiniciados antes do script encerrar com erro. `suap-setup host update --rollback` volta ao commit salvo na última atualização.
 > **Produção sem surpresas:** `--dry-run` mostra tudo o que seria feito sem alterar nada.

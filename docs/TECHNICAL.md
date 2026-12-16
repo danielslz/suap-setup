@@ -784,14 +784,22 @@ Grava o commit atual (`update-rollback` no diretório de estado) e para os progr
 O `uv` é procurado no PATH, em `~/.cargo/bin`, `~/.local/bin`, `/root/.cargo/bin` e `/root/.local/bin`.
 > **Rollback em falha:** se a instalação falha, o código volta ao commit anterior e os programas são reiniciados.
 
-#### Etapa 7 — Migrate, Collectstatic e Sync Permissions
-Só no papel `app` (ou sem papel). Padrões: migrate e collectstatic = sim, sync_permissions = não.
-- Falha no `migrate`: com `--yes` aborta (restaura o código e reinicia); sem `--yes` pergunta se continua.
+#### Etapa 7 — Migrate, Collectstatic, Hook e Sync Permissions
+`migrate` e `sync_permissions` só no papel `app` (ou sem papel). `collectstatic` roda em `app` (padrão sim) e também em `celery` (padrão **não**; relatórios em PDF gerados pelo worker precisam dos estáticos, então ative com `SUAP_UPDATE_COLLECTSTATIC=yes` ou `--collectstatic`). Padrões em `app`: migrate e collectstatic = sim, sync_permissions = não.
+- Falha no `migrate` ou no `collectstatic`: com `--yes` aborta (restaura o código e reinicia); sem `--yes` pergunta se continua.
+- **Hook pós-collectstatic:** se `SUAP_UPDATE_POST_COLLECTSTATIC_HOOK` apontar para um arquivo, ele é executado logo depois de um collectstatic bem-sucedido, dentro de `SUAP_DIR`, com as variáveis do `.env` mais `SUAP_UPDATE_ROLE`, `SUAP_UPDATE_OLD_COMMIT` e `SUAP_UPDATE_NEW_COMMIT`. Serve para passos específicos do ambiente que não fazem parte do SUAP, como copiar os estáticos para um bucket S3. Como roda como root, é validado **antes de parar qualquer serviço**: precisa existir, ser executável, não ser gravável por grupo/outros e pertencer ao root. Falha do hook segue a regra do migrate. Não roda se o collectstatic foi pulado, nem com `--no-hooks`; em `--dry-run` só é mostrado. Exemplo (valores fictícios):
+```bash
+#!/bin/bash
+set -euo pipefail
+cd "${SUAP_DIR}/static"
+aws s3 sync . s3://bucket-exemplo-estaticos/
+```
 
 #### Etapa 8 — Garantia de UID/GID www-data e permissões
 `ensure_www_data_uid_gid` e `chown -R www-data:www-data` em `${SUAP_DIR}`, `${BASE_DIR}/logs` e `${VENV_DIR}`.
 
 #### Etapa 9 — Reinício, status e doctor
+O `celery_flower` não carrega o código do SUAP e, por isso, **não é parado nem reiniciado** por padrão. A assinatura das dependências que ele usa (flower, celery, kombu, tornado, redis, billiard, vine, humanize, prometheus-client; lida com `pip list`) é comparada antes e depois da instalação: se mudou, o update reinicia só o Flower no final. `--restart-flower` ou `SUAP_UPDATE_RESTART_FLOWER=yes` o incluem sempre na parada e no início.
 `supervisorctl start <programas>` e `supervisorctl status`; lista os commits aplicados (`git log OLD..HEAD`) e executa `lib/cmd-doctor.sh --no-fetch` (pule com `--no-doctor`). O resumo indica como voltar: `suap-setup host update --rollback`.
 
 ### Implementação compartilhada, papéis e rollback
@@ -821,7 +829,9 @@ Os três `suap-update.sh` são wrappers finos: definem `DISTRO_TYPE` e chamam `s
 | `SUAP_NODE_ROLE` | Papel da VM: `app`, `celery`, `app+celery`, `nginx` ou `redis` |
 | `SUAP_NODE_MODE` | `native` (Supervisor) ou `docker` |
 | `SUAP_PYTHON_PKG` | `pip` ou `uv` (padrão: o detectado no venv) |
-| `SUAP_UPDATE_MIGRATE`, `SUAP_UPDATE_COLLECTSTATIC`, `SUAP_UPDATE_SYNC_PERMISSIONS` | Padrões das etapas opcionais do update |
+| `SUAP_UPDATE_MIGRATE`, `SUAP_UPDATE_COLLECTSTATIC`, `SUAP_UPDATE_SYNC_PERMISSIONS` | Padrões das etapas opcionais do update (no papel `celery` só o collectstatic existe; padrão `no`) |
+| `SUAP_UPDATE_POST_COLLECTSTATIC_HOOK` | Script executado depois do collectstatic (ver "Hook pós-collectstatic") |
+| `SUAP_UPDATE_RESTART_FLOWER` | `yes` reinicia o `celery_flower` em toda atualização |
 | `SUAP_GIT_SSH_KEY` | Caminho da chave SSH do git. Com senha: o update inicia um `ssh-agent` temporário e `ssh-add` pede a senha uma vez no terminal; a senha nunca é gravada. O doctor nunca pergunta (BatchMode), salvo com `--ask-key` |
 | `CELERY_MAX_MEMORY_PER_CHILD`, `CELERY_MAX_TASKS_PER_CHILD`, `CELERY_EXTRA_ARGS` | Opcionais do `run_celery_worker.sh`: `--max-memory-per-child` (KiB), `--max-tasks-per-child` e argumentos livres. Só entram na linha do celery se definidos; o `configure --detect` lê os valores dos runners existentes |
 | `SUAP_PIP_GROUP` | Grupo de `[dependency-groups]` usado em `pip install . --group` (padrão `prod`) |

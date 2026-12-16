@@ -6,7 +6,7 @@ setup() {
     TD="$(mktemp -d)"
     STUBS="$TD/stubs"; mkdir -p "$STUBS"
     export CALLS="$TD/calls.log"; : > "$CALLS"
-    export TD_PULLED="$TD/pulled"
+    export TD_PULLED="$TD/pulled" TD_SIG="$TD/sig"
     export BASE_DIR="$TD/base"
     mkdir -p "$BASE_DIR/suap/requirements" "$BASE_DIR/venv/bin" "$BASE_DIR/logs" "$TD/state"
     : > "$BASE_DIR/suap/requirements/production.txt"
@@ -36,9 +36,14 @@ S
     cat > "$BASE_DIR/venv/bin/python" <<'S'
 #!/bin/bash
 [ "$*" != "-m pip --version" ] || { echo "pip ${PIP_VERSION:-25.2} from /x (python 3.12)"; exit 0; }
+if [ "$*" = "-m pip list --format=freeze" ]; then
+  if [ -n "${FLOWER_CHANGE:-}" ] && [ -f "$TD_SIG" ]; then echo "flower==2.0.0"; else echo "flower==1.0.0"; touch "$TD_SIG"; fi
+  exit 0
+fi
 echo "python $*" >> "$CALLS"
 [ -z "${PIP_FAIL:-}" ] || [ "$1 $2" != "-m pip" ] || exit 1
 [ -z "${MIGRATE_FAIL:-}" ] || [ "$1 $2" != "manage.py migrate" ] || exit 1
+[ -z "${COLLECT_FAIL:-}" ] || [ "$1 $2" != "manage.py collectstatic" ] || exit 1
 exit 0
 S
     chmod +x "$STUBS"/* "$BASE_DIR/venv/bin/python"
@@ -107,12 +112,14 @@ envset() { printf '%s\n' "$@" >> "$SUAP_SETUP_ENV_FILE"; }
     grep -qx 'supervisorctl stop suap' "$CALLS"
     grep -qx 'supervisorctl start suap' "$CALLS"
 }
-@test "papel celery: nunca migrate/collectstatic, programas do celery" {
+@test "papel celery: nunca migrate; sem collectstatic por padrão; Flower não é reiniciado" {
     envset SUAP_NODE_ROLE=celery
-    run bash "$W" --yes --no-doctor --migrate --collectstatic
+    run bash "$W" --yes --no-doctor --migrate --sync-permissions
     assert_success
     ! grep -q 'manage.py' "$CALLS"
-    grep -qx 'supervisorctl stop celery_worker celery_beat celery_flower' "$CALLS"
+    grep -qx 'supervisorctl stop celery_worker celery_beat' "$CALLS"
+    grep -qx 'supervisorctl start celery_worker celery_beat' "$CALLS"
+    assert_output --partial "não se aplicam"
 }
 @test "papel nginx: erro orientando o doctor" {
     envset SUAP_NODE_ROLE=nginx
@@ -296,4 +303,125 @@ envset() { printf '%s\n' "$@" >> "$SUAP_SETUP_ENV_FILE"; }
     run bash "$W" --dry-run --yes --no-doctor
     assert_success
     ! grep -q '^sudo ' "$CALLS"
+}
+@test "papel celery: --collectstatic executa só o collectstatic" {
+    envset SUAP_NODE_ROLE=celery
+    run bash "$W" --yes --no-doctor --collectstatic --migrate
+    assert_success
+    grep -q 'manage.py collectstatic --noinput' "$CALLS"
+    ! grep -q 'manage.py migrate' "$CALLS"
+}
+@test "papel celery: SUAP_UPDATE_COLLECTSTATIC=yes do .env executa o collectstatic" {
+    envset SUAP_NODE_ROLE=celery SUAP_UPDATE_COLLECTSTATIC=yes
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -q 'manage.py collectstatic --noinput' "$CALLS"
+}
+@test "falha do collectstatic com --yes aborta, restaura o código e reinicia" {
+    envset SUAP_NODE_ROLE=app
+    COLLECT_FAIL=1 run bash "$W" --yes --no-doctor --collectstatic
+    assert_failure 1
+    assert_output --partial "collectstatic falhou"
+    grep -q 'git reset -q --hard aaa111' "$CALLS"
+    grep -qx 'supervisorctl start suap' "$CALLS"
+}
+# ---------- hook pós-collectstatic ----------
+mkhook() {
+    HOOK="$TD/hook.sh"
+    printf '#!/bin/bash\necho "hook role=$SUAP_UPDATE_ROLE old=$SUAP_UPDATE_OLD_COMMIT new=$SUAP_UPDATE_NEW_COMMIT dir=$(pwd) suap=$SUAP_DIR" >> "$CALLS"\n%s\n' "${1:-exit 0}" > "$HOOK"
+    chmod 755 "$HOOK"
+    envset "SUAP_UPDATE_POST_COLLECTSTATIC_HOOK=$HOOK"
+}
+@test "hook roda depois do collectstatic, no SUAP_DIR, com variáveis da atualização" {
+    mkhook
+    envset SUAP_NODE_ROLE=celery SUAP_UPDATE_COLLECTSTATIC=yes
+    run bash "$W" --yes --no-doctor
+    assert_success
+    assert_output --partial "hook pós-collectstatic"
+    grep -q "hook role=celery old=aaa111 new=bbb222 dir=$BASE_DIR/suap suap=$BASE_DIR/suap" "$CALLS"
+    [ "$(grep -n 'collectstatic' "$CALLS" | head -1 | cut -d: -f1)" -lt "$(grep -n '^hook ' "$CALLS" | head -1 | cut -d: -f1)" ]
+}
+@test "hook não roda se o collectstatic foi pulado" {
+    mkhook
+    envset SUAP_NODE_ROLE=app
+    run bash "$W" --yes --no-doctor --no-collectstatic
+    assert_success
+    assert_output --partial "Hook pós-collectstatic não executado"
+    ! grep -q '^hook ' "$CALLS"
+}
+@test "--no-hooks não roda o hook" {
+    mkhook
+    envset SUAP_NODE_ROLE=celery SUAP_UPDATE_COLLECTSTATIC=yes
+    run bash "$W" --yes --no-doctor --no-hooks
+    assert_success
+    grep -q 'manage.py collectstatic' "$CALLS"
+    ! grep -q '^hook ' "$CALLS"
+}
+@test "falha do hook com --yes aborta, restaura o código e reinicia" {
+    mkhook "exit 3"
+    envset SUAP_NODE_ROLE=celery SUAP_UPDATE_COLLECTSTATIC=yes
+    run bash "$W" --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "falhou"
+    grep -q 'git reset -q --hard aaa111' "$CALLS"
+    grep -qx 'supervisorctl start celery_worker celery_beat' "$CALLS"
+}
+@test "hook inexistente ou não executável: erro antes de parar serviços" {
+    envset "SUAP_UPDATE_POST_COLLECTSTATIC_HOOK=$TD/nao-existe.sh" SUAP_NODE_ROLE=celery SUAP_UPDATE_COLLECTSTATIC=yes
+    run bash "$W" --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "não existe ou não é executável"
+    ! grep -q 'supervisorctl stop' "$CALLS"
+}
+@test "hook gravável por grupo/outros é recusado (roda como root)" {
+    mkhook
+    chmod 775 "$HOOK"
+    envset SUAP_NODE_ROLE=celery SUAP_UPDATE_COLLECTSTATIC=yes
+    run bash "$W" --yes --no-doctor
+    assert_failure 1
+    assert_output --partial "gravável por grupo/outros"
+    ! grep -q 'supervisorctl stop' "$CALLS"
+}
+@test "--dry-run mostra o hook sem executá-lo" {
+    mkhook
+    envset SUAP_NODE_ROLE=celery SUAP_UPDATE_COLLECTSTATIC=yes
+    run bash "$W" --yes --no-doctor --dry-run
+    assert_success
+    assert_output --partial "DRY-RUN: hook $HOOK"
+    ! grep -q '^hook ' "$CALLS"
+}
+# ---------- Flower ----------
+@test "Flower não é parado nem reiniciado quando as dependências dele não mudam" {
+    envset SUAP_NODE_ROLE=celery
+    run bash "$W" --yes --no-doctor
+    assert_success
+    ! grep -q 'celery_flower' "$CALLS"
+    assert_output --partial "celery_flower não reiniciado"
+}
+@test "Flower é reiniciado quando flower/celery mudam de versão" {
+    envset SUAP_NODE_ROLE=celery
+    FLOWER_CHANGE=1 run bash "$W" --yes --no-doctor
+    assert_success
+    grep -qx 'supervisorctl restart celery_flower' "$CALLS"
+    assert_output --partial "Dependências do Flower/Celery mudaram"
+}
+@test "--restart-flower inclui o Flower na parada e no início" {
+    envset SUAP_NODE_ROLE=celery
+    run bash "$W" --yes --no-doctor --restart-flower
+    assert_success
+    grep -qx 'supervisorctl stop celery_worker celery_beat celery_flower' "$CALLS"
+    grep -qx 'supervisorctl start celery_worker celery_beat celery_flower' "$CALLS"
+}
+@test "SUAP_UPDATE_RESTART_FLOWER=yes do .env reinicia o Flower sempre" {
+    envset SUAP_NODE_ROLE=celery SUAP_UPDATE_RESTART_FLOWER=yes
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -qx 'supervisorctl stop celery_worker celery_beat celery_flower' "$CALLS"
+}
+@test "papel app não é afetado pela regra do Flower" {
+    envset SUAP_NODE_ROLE=app
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -qx 'supervisorctl stop suap' "$CALLS"
+    refute_output --partial "celery_flower"
 }
