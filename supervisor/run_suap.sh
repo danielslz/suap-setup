@@ -5,6 +5,18 @@
 RUNNER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE_DIR="$(dirname "$RUNNER_DIR")"
 
+# Locale do sistema: o Supervisor pode iniciar o gunicorn sem LANG/LC_ALL do pt_BR. Lê (sem executar)
+# /etc/default/locale (Debian/Ubuntu) ou /etc/locale.conf; o .env, carregado depois, pode sobrescrever.
+for _loc in "${SUAP_LOCALE_FILE:-}" /etc/default/locale /etc/locale.conf; do
+  if [ -n "$_loc" ] && [ -r "$_loc" ]; then
+    while IFS='=' read -r _k _v; do
+      case "$_k" in
+        LANG | LANGUAGE | LC_[A-Z]*) export "$_k=${_v//[\"\']/}" ;;
+      esac
+    done < "$_loc"
+    break
+  fi
+done
 # Carregar variáveis centralizadas do .env (copiado pelo script de produção)
 ENV_FILE="${BASE_DIR}/.env"
 # Expande o valor de uma linha do .env SEM eval (não executa nada do conteúdo):

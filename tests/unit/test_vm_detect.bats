@@ -89,3 +89,8 @@ _val() { awk -F'\t' -v k="$1" '$1==k{print $2; exit}'; }
     [[ "$out" != *SenhaFlowerFicticia* ]]
     [[ "$out" != *SenhaRedisFicticia* ]]
 }
+@test "runner legado do gunicorn: workers e threads com comentário no fim da linha" {
+    out="$(vm_detect_runners /srv/legacy)"
+    [ "$(echo "$out" | _val GUNICORN_WORKERS)" = "17" ]
+    [ "$(echo "$out" | _val GUNICORN_THREADS)" = "2" ]
+}

@@ -73,10 +73,11 @@ vm_detect_runners() {
   r="$(_vd_root)"
   f="${r}${base}/scripts/run_suap.sh"
   if [ -f "${f}" ]; then
-    v="$(sed -nE 's/^[[:space:]]*NUM_WORKERS=([0-9]+)[[:space:]]*$/\1/p' "${f}" | head -n 1)"
+    v="$(sed -nE 's/^[[:space:]]*NUM_WORKERS=([0-9]+)([[:space:]]*#.*)?[[:space:]]*$/\1/p' "${f}" | head -n 1)"
     [ -n "${v}" ] || v="$(grep -oE '(-w|--workers)[ =][0-9]+' "${f}" | head -n 1 | grep -oE '[0-9]+$')"
     [ -n "${v}" ] && _vd_emit "GUNICORN_WORKERS" "${v}" "${f}" 0
-    v="$(grep -oE -- '--threads[ =][0-9]+' "${f}" | head -n 1 | grep -oE '[0-9]+$')"
+    v="$(grep -oE -- '--threads[ =][0-9]+' "${f}" | head -n 1 | grep -oE '[0-9]+$' || true)"
+    [ -n "${v}" ] || v="$(sed -nE 's/^[[:space:]]*NUM_THREADS=([0-9]+)([[:space:]]*#.*)?[[:space:]]*$/\1/p' "${f}" | head -n 1)"
     [ -n "${v}" ] && _vd_emit "GUNICORN_THREADS" "${v}" "${f}" 0
   fi
   f="${r}${base}/scripts/run_celery_worker.sh"

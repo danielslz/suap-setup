@@ -24,6 +24,7 @@ usage() {
   echo "  --role R           app | celery | app+celery | nginx | redis (padrão: SUAP_NODE_ROLE do .env)"
   echo "  --mode M           native | docker (padrão: SUAP_NODE_MODE do .env, ou native)"
   echo "  --ask-key          Pede a senha da chave SSH (SUAP_GIT_SSH_KEY) para o git fetch; sem isso o doctor nunca pergunta"
+  echo "  --check-db         Papéis com app: roda 'manage.py migrate --check' (acesso ao banco e migrations pendentes)"
   echo "  --no-fetch         Não executa 'git fetch' (único efeito colateral do doctor:"
   echo "                     atualiza as referências remotas do repositório do SUAP)"
   echo "  -h, --help         Mostra esta ajuda"
@@ -280,6 +281,26 @@ _doc_app() {
   else
     _warn "Nada escutando em 127.0.0.1:8000"
   fi
+  [ "${CHECK_DB}" = "1" ] && _doc_migrations
+}
+# _doc_migrations: 'manage.py migrate --check' (somente leitura): acesso ao banco e migrations pendentes.
+_doc_migrations() {
+  local out rc
+  if [ ! -f "${DOC_SUAP_DIR}/manage.py" ] || [ ! -x "${DOC_VENV_DIR}/bin/python" ]; then
+    _warn "Não foi possível verificar migrations (manage.py ou python do venv ausente)"
+    return 0
+  fi
+  out="$(cd "${DOC_SUAP_DIR}" && timeout 120 "${DOC_VENV_DIR}/bin/python" manage.py migrate --check 2>&1 < /dev/null)"
+  rc=$?
+  if [ "${rc}" -eq 0 ]; then
+    _ok "Banco acessível e sem migrations pendentes"
+  elif [ "${rc}" -eq 124 ]; then
+    _warn "migrate --check excedeu 120 s (banco inacessível ou lento?)"
+  elif printf '%s' "${out}" | grep -qiE 'traceback|error|exception'; then
+    _warn "migrate --check falhou: $(printf '%s' "${out}" | grep -iE 'error|exception' | tail -n 1 | cut -c1-160)"
+  else
+    _warn "Há migrations pendentes (aplique com: suap-setup host update --migrate, em apenas uma VM app)"
+  fi
 }
 
 _doc_celery() {
@@ -385,7 +406,7 @@ _doc_docker() {
 }
 
 doctor_main() {
-  ROLE="" MODE="" NO_FETCH=0 ASK_KEY=0
+  ROLE="" MODE="" NO_FETCH=0 ASK_KEY=0 CHECK_DB=0
   local arg_role="" arg_mode=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -401,6 +422,7 @@ doctor_main() {
         ;;
       --no-fetch) NO_FETCH=1 ;;
       --ask-key) ASK_KEY=1 ;;
+      --check-db) CHECK_DB=1 ;;
       -h | --help)
         usage
         exit 0

@@ -841,7 +841,7 @@ Os três `suap-update.sh` são wrappers finos: definem `DISTRO_TYPE` e chamam `s
 ### `doctor`
 Somente leitura; imprime `[OK]`, `[WARN]` ou `[FAIL]` e sai com código 1 se houver ao menos um FAIL. O único efeito colateral é o `git fetch` (desligável com `--no-fetch`), executado sem prompt (BatchMode); com `--ask-key` e `SUAP_GIT_SSH_KEY`, pede a senha da chave por um `ssh-agent` temporário. Verificações:
 - **Comuns:** distro, `.env` legível, caminhos, `SUAP_DIR` como repositório git, branch, commits atrás do remoto, venv e versão do Python (pip ou uv, sem exigir uv), dono `www-data`, UID/GID 33, `settings.py` e `.env` do SUAP, `wkhtmltopdf`.
-- **app:** programa `suap` RUNNING, `run_suap.sh` executável, gunicorn na porta 8000, PostgreSQL, migrations pendentes.
+- **app:** programa `suap` RUNNING, `run_suap.sh` executável, gunicorn na porta 8000 e, com `--check-db`, `manage.py migrate --check` (acesso ao banco e migrations pendentes; executa o Django em modo somente leitura, com limite de 120 s).
 - **celery:** `celery` no venv e pacote `flower` importável (Flower é o subcomando `celery flower`, não um executável); `celery_worker`, `celery_beat` e `celery_flower` RUNNING, Flower sem `admin:admin`, Redis com AUTH (`redis://:SENHA@host`).
 - **nginx:** `nginx -t`, upstreams e resposta dos nós.
 - **redis:** resposta, senha e endereço de escuta.
@@ -1957,6 +1957,7 @@ Os runners são scripts intermediários que:
 4. Executam o processo via `exec` (substituição de processo)
 
 #### `run_suap.sh` — Gunicorn
+Antes do `.env`, o runner lê (sem executar) o locale do sistema (`/etc/default/locale` ou `/etc/locale.conf`) e exporta `LANG`, `LC_*` e `LANGUAGE`, porque o Supervisor pode iniciar o gunicorn sem o pt_BR; o `.env` pode sobrescrever.
 
 ```bash
 exec $VENV_DIR/bin/gunicorn suap.wsgi:application \

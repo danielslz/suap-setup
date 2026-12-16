@@ -179,3 +179,26 @@ teardown() { rm -rf "$TD"; }
     run "$BIN" doctor --role app --no-fetch
     refute_output --partial "não é legível pelo usuário dos runners"
 }
+@test "doctor --check-db: sem pendências e banco acessível é OK" {
+    : > "${BASE}/suap/manage.py"
+    run "$BIN" doctor --role app --no-fetch --check-db
+    assert_output --partial "Banco acessível e sem migrations pendentes"
+}
+@test "doctor --check-db: migrations pendentes geram WARN" {
+    : > "${BASE}/suap/manage.py"
+    printf '#!/bin/sh\n[ "$1" = "manage.py" ] && exit 1\necho 3.12.0\n' > "${BASE}/venv/bin/python"
+    run "$BIN" doctor --role app --no-fetch --check-db
+    assert_output --partial "Há migrations pendentes"
+}
+@test "doctor --check-db: erro de banco gera WARN com a causa" {
+    : > "${BASE}/suap/manage.py"
+    printf '#!/bin/sh\n[ "$1" = "manage.py" ] && { echo "django.db.utils.OperationalError: connection refused"; exit 1; }\necho 3.12.0\n' > "${BASE}/venv/bin/python"
+    run "$BIN" doctor --role app --no-fetch --check-db
+    assert_output --partial "migrate --check falhou: django.db.utils.OperationalError"
+}
+@test "doctor sem --check-db não executa o manage.py" {
+    : > "${BASE}/suap/manage.py"
+    printf '#!/bin/sh\n[ "$1" = "manage.py" ] && { echo EXECUTOU > "%s/manage.log"; exit 1; }\necho 3.12.0\n' "$TD" > "${BASE}/venv/bin/python"
+    run "$BIN" doctor --role app --no-fetch
+    [ ! -e "$TD/manage.log" ]
+}
