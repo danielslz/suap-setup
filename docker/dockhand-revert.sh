@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # docker/dockhand-revert.sh - Reverte docker/dockhand-setup.sh

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 # install.sh - Instalador do suap-setup (tarball de release)
 # Uso: curl -fsSL <URL>/install.sh | sudo bash

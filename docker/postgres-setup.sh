@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # docker/postgres-setup.sh - Sobe um PostgreSQL via Docker Compose expondo a porta

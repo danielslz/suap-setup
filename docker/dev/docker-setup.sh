@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # docker/dev/docker-setup.sh - Setup Docker para desenvolvimento

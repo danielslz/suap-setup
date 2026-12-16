@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # docker/arcane-setup.sh - Setup do Arcane (gerenciador Docker via web) com Docker Compose.

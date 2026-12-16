@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # lib/vm-detect.sh - Detecção somente leitura da configuração de uma VM.
 # Todas as raízes usam o prefixo opcional SUAP_DETECT_ROOT (vazio por padrão).
 # Saída: linhas CHAVE<TAB>VALOR<TAB>ARQUIVO_ORIGEM<TAB>secret(0|1)

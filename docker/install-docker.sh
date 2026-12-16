@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # docker/install-docker.sh - Instalação automatizada do Docker

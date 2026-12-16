@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 # lib/cmd-self-update.sh - suap-setup self-update [--check] [--version vX.Y.Z] [--rollback]
 LIB_SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

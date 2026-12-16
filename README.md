@@ -848,4 +848,8 @@ suap-setup/
 
 ## Licença
 
-Este projeto é licenciado sob a [PolyForm Noncommercial License 1.0.0](LICENSE). Uso comercial não é permitido. Uso por instituições de ensino, organizações governamentais, pesquisa e fins pessoais é permitido.
+Este projeto é licenciado sob a [Apache License 2.0](LICENSE) (`SPDX-License-Identifier: Apache-2.0`): uso, cópia, modificação e distribuição são livres, inclusive por instituições de ensino, órgãos públicos, fundações de apoio e empresas contratadas, mantendo o aviso de licença e o arquivo [NOTICE](NOTICE).
+
+O suap-setup **não inclui código do SUAP**: ele apenas clona o repositório informado em `SUAP_GIT_URL` e o opera. O licenciamento do SUAP é o do seu repositório de origem e não é alterado por este projeto. O mesmo vale para as demais ferramentas que os scripts instalam ou executam (Docker, Nginx, Supervisor, Redis, PostgreSQL, Arcane, MinIO etc.), cada uma sob a própria licença.
+
+As versões publicadas até a `v1.1.8` foram distribuídas sob a PolyForm Noncommercial License 1.0.0; a Apache-2.0 vale a partir da primeira release posterior a elas.

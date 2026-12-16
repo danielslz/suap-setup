@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Autocompletar do bash para o suap-setup
 # Uso: source <(suap-setup completion bash)
 

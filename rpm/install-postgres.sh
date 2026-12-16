@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # rpm/install-postgres.sh - Instalação do PostgreSQL (Fedora/RHEL/CentOS/AlmaLinux/Rocky)

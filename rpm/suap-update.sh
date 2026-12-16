@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 # rpm/suap-update.sh - Atualização do SUAP em ambiente de produção (Fedora/RHEL/CentOS/AlmaLinux/Rocky)
 # Lógica compartilhada em lib/update-common.sh.

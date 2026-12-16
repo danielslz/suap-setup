@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # docker/arcane-agent-revert.sh - Reverte docker/arcane-agent-setup.sh

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 # deb/suap-update.sh - Atualização do SUAP em ambiente de produção (Debian/Ubuntu)
 # Lógica compartilhada em lib/update-common.sh.

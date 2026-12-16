@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # docker/haproxy-setup.sh - Balanceador HAProxy (Docker Compose) para os nós "app" do suap_deploy.

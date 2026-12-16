@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 # lib/cmd-configure.sh - suap-setup configure [--detect] [--yes] [--role R] [--mode M] [--dry-run] [--env-file F]
 # Assistente (re-executável) que grava no .env as variáveis de gerenciamento de uma VM.

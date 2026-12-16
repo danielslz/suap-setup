@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # docker/redis-setup.sh - Sobe um Redis via Docker Compose expondo a porta padrão

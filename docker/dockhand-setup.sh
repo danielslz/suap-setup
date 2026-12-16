@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # docker/dockhand-setup.sh - Setup do Dockhand (gerenciador Docker via web) com Docker Compose.

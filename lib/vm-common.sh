@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # lib/vm-common.sh - Funções compartilhadas para gerenciar VMs de produção
 # (doctor, configure, update, adopt). Deve ser carregado com `source`.
 # Requer lib/common.sh já carregado (msg_*).

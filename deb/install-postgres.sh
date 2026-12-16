@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # deb/install-postgres.sh - Instalação do PostgreSQL (Debian/Ubuntu)

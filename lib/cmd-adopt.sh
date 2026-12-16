@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 # lib/cmd-adopt.sh - suap-setup host adopt [--role R] [--dry-run] [--yes] [--no-doctor]
 # Adota uma VM configurada manualmente: instala somente os .conf do Supervisor e os

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # docker/minio-setup.sh - Setup do MinIO (object storage S3-compatível) via Docker

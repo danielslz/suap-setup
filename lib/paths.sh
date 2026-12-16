@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # lib/paths.sh - Resolução de caminhos de configuração e estado do suap-setup
 # Compatível com bash 3.2 (macOS). Sem efeitos colaterais: apenas ecoa caminhos.
 #

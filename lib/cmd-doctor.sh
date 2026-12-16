@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 # lib/cmd-doctor.sh - suap-setup doctor [--role R] [--mode native|docker] [--no-fetch]
 # Diagnóstico somente leitura de uma VM de produção (ou do modo Docker).

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 # scripts/build-release.sh - Gera os assets de uma release do suap-setup
 # Uso: scripts/build-release.sh <vX.Y.Z[-pre]> [--out DIR]

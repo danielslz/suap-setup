@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 # lib/cmd-config.sh - suap-setup config migrate [--from DIR] [--dry-run]
 # Copia <DIR>/.env e <DIR>/.state/* de um clone para os caminhos novos, sem sobrescrever

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # lib/update-common.sh - Atualização do SUAP em VM de produção (compartilhada por deb|rpm|arch).
 # Deve ser carregado com `source` após lib/common.sh. Uso: suap_update_main "$@"
 # Ordem de resolução de cada etapa opcional: flag > SUAP_UPDATE_* no .env > prompt/padrão.

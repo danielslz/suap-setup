@@ -1,0 +1,7 @@
+suap-setup
+Copyright 2026 Daniel Lima
+
+Este produto não inclui código do SUAP nem de outras ferramentas que ele opera
+(Docker, Nginx, Supervisor, Redis, PostgreSQL, Arcane, Dockhand, MinIO etc.).
+Os scripts apenas as instalam e configuram a partir das fontes oficiais; cada
+uma é regida pela própria licença.

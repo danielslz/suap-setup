@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # docker/prod/suap-deploy.sh - Atalho não interativo para operar o suap_deploy

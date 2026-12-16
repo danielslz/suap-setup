@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # rpm/suap-dev.sh - Configuração do ambiente de desenvolvimento SUAP (RPM/Fedora/RHEL/CentOS/AlmaLinux/Rocky)

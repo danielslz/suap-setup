@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # lib/release.sh - Funções de release do suap-setup (download, verificação, instalação)
 # Compatível com bash 3.2 (macOS). Requer lib/common.sh (msg_*) já carregado.
 #

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # docker/arcane-agent-setup.sh - Arcane Agent em um host REMOTO, via Docker Compose.

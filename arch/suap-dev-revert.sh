@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # arch/suap-dev-revert.sh - Reversão do ambiente de desenvolvimento SUAP (Arch Linux)

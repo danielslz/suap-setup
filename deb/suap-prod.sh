@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # deb/suap-prod.sh - Configuração do ambiente de produção SUAP (Debian/Ubuntu)

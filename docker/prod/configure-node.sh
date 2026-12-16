@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -u
 
 # docker/prod/configure-node.sh - Configura o PAPEL de um nó do suap_deploy
