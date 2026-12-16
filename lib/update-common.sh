@@ -455,7 +455,7 @@ suap_update_main() {
 
   # --- migrate / collectstatic / sync_permissions ---
   if [ "${gate}" = "0" ]; then
-    msg_skip "Papel celery: migrate/collectstatic/sync_permissions não se aplicam."
+    msg_skip "Papel celery: migrate e sync_permissions não se aplicam (rode-os na VM app); collectstatic só se configurado."
   fi
   local py="${VENV_DIR}/bin/python"
   if [ "${do_migrate}" = "yes" ]; then
