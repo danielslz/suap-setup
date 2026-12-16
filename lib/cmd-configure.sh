@@ -289,7 +289,7 @@ configure_main() {
   # Padrões do update (somente papéis com aplicação SUAP)
   case "${role}" in
     app | app+celery)
-      _cfg_yes_no SUAP_UPDATE_MIGRATE "Update: executar migrate" "yes"
+      _cfg_yes_no SUAP_UPDATE_MIGRATE "Update: executar migrate nesta VM (com várias VMs app, deixe yes em apenas uma)" "no"
       _cfg_yes_no SUAP_UPDATE_COLLECTSTATIC "Update: executar collectstatic" "yes"
       _cfg_yes_no SUAP_UPDATE_SYNC_PERMISSIONS "Update: sincronizar permissões" "no"
       _cfg_ask SUAP_UPDATE_POST_COLLECTSTATIC_HOOK "Update: script executado após o collectstatic, ex.: copiar estáticos para S3 (vazio = nenhum)" ""

@@ -102,11 +102,12 @@ envset() { printf '%s\n' "$@" >> "$SUAP_SETUP_ENV_FILE"; }
     assert_output --partial "requisitos"
     ! grep -q 'supervisorctl stop' "$CALLS"
 }
-@test "papel app: migrate/collectstatic por padrão, sync_permissions não; só programa suap" {
+@test "papel app: collectstatic por padrão; migrate e sync_permissions só se pedidos; só programa suap" {
     envset SUAP_NODE_ROLE=app
     run bash "$W" --yes --no-doctor
     assert_success
-    grep -q 'manage.py migrate' "$CALLS"
+    ! grep -q 'manage.py migrate' "$CALLS"
+    assert_output --partial "Migrate pulado"
     grep -q 'manage.py collectstatic --noinput' "$CALLS"
     ! grep -q sync_permissions "$CALLS"
     grep -qx 'supervisorctl stop suap' "$CALLS"
@@ -243,7 +244,7 @@ envset() { printf '%s\n' "$@" >> "$SUAP_SETUP_ENV_FILE"; }
 }
 @test "falha do migrate com --yes aborta, restaura o código e reinicia" {
     envset SUAP_NODE_ROLE=app
-    MIGRATE_FAIL=1 run bash "$W" --yes --no-doctor
+    MIGRATE_FAIL=1 run bash "$W" --yes --no-doctor --migrate
     assert_failure 1
     assert_output --partial "migrate falhou"
     grep -q 'git reset -q --hard aaa111' "$CALLS"
@@ -424,4 +425,31 @@ mkhook() {
     assert_success
     grep -qx 'supervisorctl stop suap' "$CALLS"
     refute_output --partial "celery_flower"
+}
+@test "--migrate executa o migrate no papel app" {
+    envset SUAP_NODE_ROLE=app
+    run bash "$W" --yes --no-doctor --migrate
+    assert_success
+    grep -q 'manage.py migrate' "$CALLS"
+}
+@test "SUAP_UPDATE_MIGRATE=yes no .env: esta VM sempre roda o migrate" {
+    envset SUAP_NODE_ROLE=app SUAP_UPDATE_MIGRATE=yes
+    run bash "$W" --yes --no-doctor
+    assert_success
+    grep -q 'manage.py migrate' "$CALLS"
+}
+@test "SUAP_UPDATE_MIGRATE=no no .env: a outra VM nunca roda o migrate; --migrate ainda vence" {
+    envset SUAP_NODE_ROLE=app SUAP_UPDATE_MIGRATE=no
+    run bash "$W" --yes --no-doctor
+    assert_success
+    ! grep -q 'manage.py migrate' "$CALLS"
+    : > "$CALLS"
+    run bash "$W" --yes --no-doctor --migrate
+    assert_success
+    grep -q 'manage.py migrate' "$CALLS"
+}
+@test "sem papel (legado): migrate também só se pedido" {
+    run bash "$W" --yes --no-doctor
+    assert_success
+    ! grep -q 'manage.py migrate' "$CALLS"
 }

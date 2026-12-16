@@ -21,7 +21,7 @@ _UPD_FLOWER_SKIPPED=0
 
 _upd_usage() {
   echo "Uso: suap-setup host update [opções]"
-  echo "  --yes                          Não pergunta; usa SUAP_UPDATE_* do .env ou os padrões (S/S/N)"
+  echo "  --yes                          Não pergunta; usa SUAP_UPDATE_* do .env ou os padrões (migrate=não, collectstatic=sim, sync_permissions=não)"
   echo "  --migrate | --no-migrate"
   echo "  --collectstatic | --no-collectstatic"
   echo "  --sync-permissions | --no-sync-permissions"
@@ -393,7 +393,7 @@ suap_update_main() {
   local do_migrate do_collect do_sync gate=1
   case "${role}" in celery) gate=0 ;; esac
   if [ "${gate}" = "1" ]; then
-    do_migrate="$(_upd_choice "${_UPD_F_MIGRATE}" "${SUAP_UPDATE_MIGRATE:-}" s "Executar migrate (python manage.py migrate)?")"
+    do_migrate="$(_upd_choice "${_UPD_F_MIGRATE}" "${SUAP_UPDATE_MIGRATE:-}" n "Executar migrate (python manage.py migrate)?")"
     do_collect="$(_upd_choice "${_UPD_F_COLLECT}" "${SUAP_UPDATE_COLLECTSTATIC:-}" s "Executar collectstatic (python manage.py collectstatic --noinput)?")"
     do_sync="$(_upd_choice "${_UPD_F_SYNC}" "${SUAP_UPDATE_SYNC_PERMISSIONS:-}" n "Executar sync_permissions (python manage.py sync_permissions)?")"
   else
@@ -467,7 +467,7 @@ suap_update_main() {
       fi
     fi
   elif [ "${gate}" = "1" ]; then
-    msg_skip "Migrate pulado."
+    msg_skip "Migrate pulado (padrão: use --migrate, ou SUAP_UPDATE_MIGRATE=yes na VM que aplica as migrations)."
   fi
   if [ "${do_collect}" = "yes" ]; then
     msg_action "Executando collectstatic..."

@@ -211,7 +211,7 @@ Todas as variáveis compartilhadas entre os scripts são definidas no arquivo `.
 | `SUAP_REQUIREMENTS_FILE` | Arquivo de requisitos do pip (quando não há grupo no `pyproject.toml`) | — | `requirements/production.txt` |
 | `SUAP_GIT_BRANCH` | Branch esperada do SUAP (o doctor avisa se diferir) | — | *(vazio)* |
 | `SUAP_GIT_SSH_KEY` | Chave SSH do git; se tiver senha, o update a pede uma vez por execução (nunca é gravada) | — | *(chave padrão do usuário)* |
-| `SUAP_UPDATE_MIGRATE`, `SUAP_UPDATE_COLLECTSTATIC`, `SUAP_UPDATE_SYNC_PERMISSIONS` | Padrões `yes`/`no` das etapas opcionais do `host update` (no papel `celery` só o collectstatic existe, padrão `no`) | — | `yes` / `yes` / `no` |
+| `SUAP_UPDATE_MIGRATE`, `SUAP_UPDATE_COLLECTSTATIC`, `SUAP_UPDATE_SYNC_PERMISSIONS` | Padrões `yes`/`no` das etapas opcionais do `host update`; o `migrate` só roda se pedido (`--migrate` ou `SUAP_UPDATE_MIGRATE=yes` na VM que aplica as migrations; com várias VMs `app`, em apenas uma) (no papel `celery` só o collectstatic existe, padrão `no`) | — | `no` / `yes` / `no` |
 | `SUAP_UPDATE_POST_COLLECTSTATIC_HOOK` | Caminho de um script executado pelo `host update` logo depois do collectstatic (ex.: copiar os estáticos para o S3). Opcional | — | *(nenhum)* |
 | `SUAP_UPDATE_RESTART_FLOWER` | `yes` reinicia o `celery_flower` em toda atualização (por padrão só quando as dependências dele mudam) | — | *(vazio)* |
 | `SUAP_IMAGE` | Imagem Docker do SUAP no registry | — | *(solicitado pelo wizard no Docker dev)* |

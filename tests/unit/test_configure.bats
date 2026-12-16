@@ -39,7 +39,7 @@ teardown() { rm -rf "$TD"; }
     grep -q '^GUNICORN_WORKERS=7$' "$TD/.env"
     grep -q '^GUNICORN_THREADS=2$' "$TD/.env"
     grep -q '^SUAP_PYTHON_PKG=pip$' "$TD/.env"
-    grep -q '^SUAP_UPDATE_MIGRATE=yes$' "$TD/.env"
+    grep -q '^SUAP_UPDATE_MIGRATE=no$' "$TD/.env"
     grep -q '^SUAP_UPDATE_SYNC_PERMISSIONS=no$' "$TD/.env"
     [ "$(stat -c '%a' "$TD/.env")" = "600" ]
 }
