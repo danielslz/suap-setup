@@ -214,6 +214,7 @@ Todas as variáveis compartilhadas entre os scripts são definidas no arquivo `.
 | `SUAP_UPDATE_MIGRATE`, `SUAP_UPDATE_COLLECTSTATIC`, `SUAP_UPDATE_SYNC_PERMISSIONS` | Padrões `yes`/`no` das etapas opcionais do `host update`; o `migrate` só roda se pedido (`--migrate` ou `SUAP_UPDATE_MIGRATE=yes` na VM que aplica as migrations; com várias VMs `app`, em apenas uma) (no papel `celery` só o collectstatic existe, padrão `no`) | — | `no` / `yes` / `no` |
 | `SUAP_UPDATE_POST_COLLECTSTATIC_HOOK` | Caminho de um script executado pelo `host update` logo depois do collectstatic (ex.: copiar os estáticos para o S3). Opcional | — | *(nenhum)* |
 | `SUAP_UPDATE_POST_CODE_HOOK` | Caminho de um script executado pelo `host update` logo depois de atualizar o código e as dependências (antes do migrate), em qualquer papel; ex.: gravar o arquivo de versão. Opcional | — | *(nenhum)* |
+| `SUAP_UPDATE_STOP_TIMEOUT` | Segundos que o `host update` espera os processos antigos (requisições e tarefas em andamento) terminarem antes de atualizar o código | — | `900` |
 | `SUAP_UPDATE_RESTART_FLOWER` | `yes` reinicia o `celery_flower` em toda atualização (por padrão só quando as dependências dele mudam) | — | *(vazio)* |
 | `SUAP_IMAGE` | Imagem Docker do SUAP no registry | — | *(solicitado pelo wizard no Docker dev)* |
 | `SUAP_PDF_IMAGE` | Imagem Docker do serviço de PDF | — | *(solicitado pelo wizard no Docker dev)* |
@@ -311,7 +312,7 @@ Os scripts de produção (requerem root) realizam:
 Os scripts de atualização (`deb/suap-update.sh`, `rpm/suap-update.sh`, `arch/suap-update.sh`) automatizam o processo de atualização do SUAP em servidores de produção:
 
 0. Se o código já está no commit do remoto, o update informa "já está atualizado" e **encerra sem tocar nos serviços** (`--force` executa o fluxo completo mesmo assim)
-1. Parar os serviços do Supervisor do papel da VM (ou todos, se o papel não estiver definido)
+1. Parar os serviços do Supervisor do papel da VM (ou todos, se o papel não estiver definido) e **esperar os processos antigos terminarem** (requisições e tarefas em andamento; até `SUAP_UPDATE_STOP_TIMEOUT`, padrão 900 s) antes de tocar no código
 2. Atualizar código-fonte (`git pull`, ou `git fetch` + checkout de `--ref <tag|branch>`), gravando o commit anterior para rollback
 3. Atualizar dependências Python com o gerenciador já usado pelo venv: **pip** por padrão (`pip install . --group prod` quando o `pyproject.toml` tem o grupo em `[dependency-groups]`, exige pip >= 25.1; senão `requirements/production.txt`); **uv** só quando `SUAP_PYTHON_PKG=uv` ou quando o venv foi criado pelo uv. O script nunca troca o gerenciador sozinho
 4. `migrate` e `collectstatic` (papel `app`; pergunta ou segue a flag/`SUAP_UPDATE_*`). No papel `celery` só o `collectstatic` existe (padrão `no`; ative com `SUAP_UPDATE_COLLECTSTATIC=yes` se os relatórios PDF precisam dos estáticos). Se `SUAP_UPDATE_POST_COLLECTSTATIC_HOOK` apontar para um script, ele roda logo depois (ex.: copiar os estáticos para o S3)

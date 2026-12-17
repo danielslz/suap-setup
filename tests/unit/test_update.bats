@@ -28,9 +28,20 @@ case "$1" in
 esac
 exit 0
 S
-    for c in supervisorctl uv sudo chown; do
+    for c in uv sudo chown; do
         printf '#!/bin/bash\necho "%s $*" >> "$CALLS"\nexit 0\n' "$c" > "$STUBS/$c"
     done
+    # supervisorctl: "pid <prog>" devolve STUB_PID_<prog> (sem registrar); demais comandos são registrados
+    cat > "$STUBS/supervisorctl" <<'S'
+#!/bin/bash
+if [ "$1" = "pid" ]; then
+  v="STUB_PID_${2//[^A-Za-z0-9]/_}"
+  [ -z "${!v:-}" ] || echo "${!v}"
+  exit 0
+fi
+echo "supervisorctl $*" >> "$CALLS"
+exit 0
+S
     printf '#!/bin/bash\necho www-data:x:33:33\n' > "$STUBS/getent"
     printf '#!/bin/bash\necho 33\n' > "$STUBS/id"
     # python do venv: registra e falha se pip install pedido com PIP_FAIL
@@ -542,4 +553,54 @@ mkcodehook() {
     run bash "$W" --yes --no-doctor --dry-run
     assert_output --partial "DRY-RUN: hook $CODEHOOK"
     ! grep -q '^codehook' "$CALLS"
+}
+# ---------- espera os processos antigos terminarem ----------
+@test "espera um processo filho antigo terminar antes de atualizar o código" {
+    envset SUAP_NODE_ROLE=app SUAP_UPDATE_STOP_TIMEOUT=20
+    bash -c 'sleep 3' &
+    export STUB_PID_suap=$!
+    start=$(date +%s)
+    run bash "$W" --yes --no-doctor
+    elapsed=$(( $(date +%s) - start ))
+    assert_success
+    assert_output --partial "Aguardando 1 processo(s)"
+    [ "$elapsed" -ge 2 ]
+    l_stop=$(grep -n '^supervisorctl stop suap' "$CALLS" | head -1 | cut -d: -f1)
+    l_pull=$(grep -n '^git pull' "$CALLS" | head -1 | cut -d: -f1)
+    [ "$l_stop" -lt "$l_pull" ]
+}
+@test "espera também os descendentes (workers órfãos do gunicorn)" {
+    envset SUAP_NODE_ROLE=app SUAP_UPDATE_STOP_TIMEOUT=20
+    bash -c 'sleep 3 & wait' &
+    export STUB_PID_suap=$!
+    sleep 0.5
+    start=$(date +%s)
+    run bash "$W" --yes --no-doctor
+    elapsed=$(( $(date +%s) - start ))
+    assert_success
+    [ "$elapsed" -ge 2 ]
+}
+@test "tempo esgotado: erro, serviços ficam parados e o código não é alterado" {
+    envset SUAP_NODE_ROLE=app SUAP_UPDATE_STOP_TIMEOUT=2
+    sleep 30 &
+    export STUB_PID_suap=$!
+    run bash "$W" --yes --no-doctor
+    kill "$STUB_PID_suap" 2> /dev/null || true
+    assert_failure 1
+    assert_output --partial "Processos ainda ativos após 2s"
+    assert_output --partial "O código NÃO foi alterado"
+    ! grep -q '^git pull' "$CALLS"
+    ! grep -q 'supervisorctl start' "$CALLS"
+}
+@test "sem processos remanescentes não há espera" {
+    envset SUAP_NODE_ROLE=app
+    run bash "$W" --yes --no-doctor
+    assert_success
+    refute_output --partial "Aguardando"
+}
+@test "--dry-run só informa que aguardaria" {
+    envset SUAP_NODE_ROLE=app
+    run bash "$W" --yes --no-doctor --dry-run --force
+    assert_success
+    assert_output --partial "aguardaria os processos terminarem"
 }

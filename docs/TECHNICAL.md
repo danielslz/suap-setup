@@ -767,7 +767,7 @@ fi
 - Sem `--dry-run`: se `SUAP_GIT_SSH_KEY` estiver definido, inicia um `ssh-agent` temporário e `ssh-add` pede a senha da chave (encerrado ao sair).
 
 #### Etapa 4 — Parada de Serviços
-Grava o commit atual (`update-rollback` no diretório de estado) e para os programas do Supervisor do papel (`supervisorctl stop <programas>`); sem papel, `stop all`.
+Grava o commit atual (`update-rollback` no diretório de estado), registra os PIDs dos programas do papel e de todos os descendentes, e para os programas (`supervisorctl stop <programas>`; sem papel, `stop all`). **Depois espera esses PIDs terminarem** (`SUAP_UPDATE_STOP_TIMEOUT`, padrão 900 s) antes de mexer no código. Isso é necessário porque o Supervisor devolve o controle assim que o processo principal para: depois de `stopwaitsecs` ele envia SIGKILL ao principal (10 s por padrão no `suap`, 600 s no worker), mas workers filhos do gunicorn ou do Celery continuam terminando a requisição ou a tarefa em andamento e ainda seguram a porta 8000 ou o código antigo; subir o serviço de novo nesse momento falharia (porta em uso) ou misturaria versões. Se o tempo esgotar, o update sai com erro, deixa os serviços parados e **não altera o código**; depois que os processos terminarem, basta rodar o update de novo. Em `--dry-run` só informa. O mesmo vale para o `--rollback`.
 
 #### Etapa 4.5 — Já atualizado?
 Antes de parar qualquer serviço (sem `--dry-run`), o update faz `git fetch --tags`; se falhar, sai com erro sem tocar em nada. Se `HEAD` já é o commit do upstream (`git rev-list --count HEAD..@{u}` = 0), ou o commit de `--ref`, imprime "O código já está atualizado" e **encerra com sucesso**, sem reiniciar serviços. `--force` pula essa checagem. Em `--dry-run` a checagem usa só as referências já buscadas.
@@ -845,6 +845,7 @@ Os três `suap-update.sh` são wrappers finos: definem `DISTRO_TYPE` e chamam `s
 | `SUAP_UPDATE_MIGRATE`, `SUAP_UPDATE_COLLECTSTATIC`, `SUAP_UPDATE_SYNC_PERMISSIONS` | Padrões das etapas opcionais do update (no papel `celery` só o collectstatic existe; padrão `no`) |
 | `SUAP_UPDATE_POST_COLLECTSTATIC_HOOK` | Script executado depois do collectstatic (ver "Hook pós-collectstatic") |
 | `SUAP_UPDATE_POST_CODE_HOOK` | Script executado depois do código e das dependências, antes de migrate/collectstatic, em qualquer papel (ver "Hook pós-código") |
+| `SUAP_UPDATE_STOP_TIMEOUT` | Segundos que o update espera os processos antigos terminarem após parar os serviços (padrão 900) |
 | `SUAP_UPDATE_RESTART_FLOWER` | `yes` reinicia o `celery_flower` em toda atualização |
 | `SUAP_GIT_SSH_KEY` | Caminho da chave SSH do git. Com senha: o update inicia um `ssh-agent` temporário e `ssh-add` pede a senha uma vez no terminal; a senha nunca é gravada. O doctor nunca pergunta (BatchMode), salvo com `--ask-key` |
 | `CELERY_MAX_MEMORY_PER_CHILD`, `CELERY_MAX_TASKS_PER_CHILD`, `CELERY_EXTRA_ARGS` | Opcionais do `run_celery_worker.sh`: `--max-memory-per-child` (KiB), `--max-tasks-per-child` e argumentos livres. Só entram na linha do celery se definidos; o `configure --detect` lê os valores dos runners existentes |

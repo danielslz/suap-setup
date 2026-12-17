@@ -70,12 +70,70 @@ _upd_save_state() {
   printf 'commit=%s\nbranch=%s\ntimestamp=%s\n' "${1}" "${2}" "$(date +%Y-%m-%dT%H:%M:%S)" > "${f}"
 }
 
+# _upd_descendants(pid): PIDs descendentes (um por linha).
+_upd_descendants() {
+  local c
+  for c in $(pgrep -P "${1}" 2> /dev/null); do
+    echo "${c}"
+    _upd_descendants "${c}"
+  done
+}
+# _upd_collect_pids: PIDs dos programas que serão parados e de todos os seus descendentes.
+_upd_collect_pids() {
+  local prog pid out
+  if [ "${#_UPD_PROGRAMS[@]}" -gt 0 ]; then
+    out="$(for prog in "${_UPD_PROGRAMS[@]}"; do supervisorctl pid "${prog}" 2> /dev/null; done)"
+  else
+    out="$(supervisorctl pid all 2> /dev/null)"
+  fi
+  for pid in ${out}; do
+    case "${pid}" in '' | *[!0-9]* | 0) continue ;; esac
+    echo "${pid}"
+    _upd_descendants "${pid}"
+  done | sort -un
+}
+# _upd_wait_gone(pids...): espera todos terminarem, até SUAP_UPDATE_STOP_TIMEOUT s (padrão 900).
+# O Supervisor pode devolver o controle antes: depois de stopwaitsecs ele manda SIGKILL ao processo principal,
+# mas workers filhos seguem terminando a requisição/tarefa em andamento e ainda seguram a porta ou o código.
+_upd_wait_gone() {
+  local timeout="${SUAP_UPDATE_STOP_TIMEOUT:-900}" waited=0 alive p
+  case "${timeout}" in '' | *[!0-9]*) timeout=900 ;; esac
+  while :; do
+    alive=()
+    for p in "$@"; do
+      kill -0 "${p}" 2> /dev/null && alive+=("${p}")
+    done
+    [ "${#alive[@]}" -eq 0 ] && return 0
+    if [ "${waited}" -ge "${timeout}" ]; then
+      msg_error "Processos ainda ativos após ${timeout}s: ${alive[*]}"
+      return 1
+    fi
+    if [ "${waited}" -eq 0 ] || [ $((waited % 15)) -eq 0 ]; then
+      msg_action "Aguardando ${#alive[@]} processo(s) terminarem a requisição/tarefa em andamento (${waited}s/${timeout}s): ${alive[*]}"
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+}
 _upd_stop() {
+  local pids=()
   msg_action "Parando serviços do Supervisor..."
+  if [ "${_UPD_DRY}" != "1" ]; then
+    mapfile -t pids < <(_upd_collect_pids)
+  fi
   if [ "${#_UPD_PROGRAMS[@]}" -gt 0 ]; then
     _upd_do supervisorctl stop "${_UPD_PROGRAMS[@]}"
   else
     _upd_do supervisorctl stop all
+  fi
+  if [ "${_UPD_DRY}" = "1" ]; then
+    echo "DRY-RUN: aguardaria os processos terminarem (até ${SUAP_UPDATE_STOP_TIMEOUT:-900}s) antes de continuar"
+    return 0
+  fi
+  if [ "${#pids[@]}" -gt 0 ] && ! _upd_wait_gone "${pids[@]}"; then
+    msg_error "Os serviços foram parados, mas há processos antigos ainda rodando; subir de novo agora conflitaria com eles (porta/código)."
+    msg_error "O código NÃO foi alterado. Aguarde os processos terminarem (ou encerre-os) e rode: suap-setup host update"
+    exit 1
   fi
 }
 
