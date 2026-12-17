@@ -49,3 +49,14 @@ IN
     assert_output --partial '-Q ${NAO_EXPANDE}'
     assert_output --partial "--events"
 }
+@test "runners do celery exportam VIRTUAL_ENV e colocam o venv no PATH" {
+    local r
+    for r in worker beat flower; do
+        cp "${PROJECT_ROOT}/supervisor/run_celery_${r}.sh" "$TD/scripts/"
+        printf '#!/bin/bash\necho "celery VIRTUAL_ENV=${VIRTUAL_ENV:-} PATH=${PATH%%%%:*}"\n' > "$TD/venv/bin/celery"
+        chmod +x "$TD/venv/bin/celery"
+        run bash "$TD/scripts/run_celery_${r}.sh"
+        assert_success
+        assert_output --partial "VIRTUAL_ENV=$TD/venv PATH=$TD/venv/bin"
+    done
+}

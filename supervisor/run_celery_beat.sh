@@ -38,6 +38,9 @@ fi
 # Defaults
 : "${SUAP_DIR:=$BASE_DIR/suap}"
 : "${VENV_DIR:=$BASE_DIR/venv}"
+# Equivale ao "source activate": o código do SUAP pode chamar executáveis do venv pelo nome
+export VIRTUAL_ENV="${VENV_DIR%/}"
+export PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
 # Execução
 echo "### Iniciando Celery Beat"

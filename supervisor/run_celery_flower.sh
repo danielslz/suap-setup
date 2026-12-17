@@ -38,6 +38,9 @@ fi
 # Defaults
 : "${SUAP_DIR:=$BASE_DIR/suap}"
 : "${VENV_DIR:=$BASE_DIR/venv}"
+# Equivale ao "source activate": o código do SUAP pode chamar executáveis do venv pelo nome
+export VIRTUAL_ENV="${VENV_DIR%/}"
+export PATH="${VIRTUAL_ENV}/bin:${PATH}"
 : "${CELERY_BROKER_URL:=redis://127.0.0.1:6379/3}"
 : "${CELERY_FLOWER_AUTH:=admin:admin}"
 

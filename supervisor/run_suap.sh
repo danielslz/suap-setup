@@ -51,6 +51,9 @@ fi
 # Defaults (caso .env não defina)
 : "${SUAP_DIR:=$BASE_DIR/suap}"
 : "${VENV_DIR:=$BASE_DIR/venv}"
+# Equivale ao "source activate": o código do SUAP pode chamar executáveis do venv pelo nome
+export VIRTUAL_ENV="${VENV_DIR%/}"
+export PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
 # Variáveis de execução
 LOG_DIR=${BASE_DIR}/logs

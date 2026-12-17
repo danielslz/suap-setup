@@ -1972,6 +1972,7 @@ Os runners são scripts intermediários que:
 4. Executam o processo via `exec` (substituição de processo)
 
 #### `run_suap.sh` — Gunicorn
+Todos os runners (`run_suap.sh` e os três do Celery) exportam `VIRTUAL_ENV` e colocam `${VENV_DIR}/bin` no início do `PATH`, equivalente ao `source activate`, para o código do SUAP poder chamar executáveis do venv pelo nome.
 Antes do `.env`, o runner lê (sem executar) o locale do sistema (`/etc/default/locale` ou `/etc/locale.conf`) e exporta `LANG`, `LC_*` e `LANGUAGE`, porque o Supervisor pode iniciar o gunicorn sem o pt_BR; o `.env` pode sobrescrever.
 
 ```bash

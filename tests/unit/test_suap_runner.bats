@@ -5,7 +5,7 @@ setup() {
     TD="$(mktemp -d)"
     mkdir -p "$TD/scripts" "$TD/suap" "$TD/venv/bin" "$TD/logs"
     cp "${PROJECT_ROOT}/supervisor/run_suap.sh" "$TD/scripts/"
-    printf '#!/bin/bash\necho "gunicorn $* LANG=${LANG:-} LC_ALL=${LC_ALL:-}"\n' > "$TD/venv/bin/gunicorn"
+    printf '#!/bin/bash\necho "gunicorn $* LANG=${LANG:-} LC_ALL=${LC_ALL:-} VIRTUAL_ENV=${VIRTUAL_ENV:-} PATH=${PATH%%:*}"\n' > "$TD/venv/bin/gunicorn"
     chmod +x "$TD/venv/bin/gunicorn"
     unset LANG LC_ALL
 }
@@ -35,4 +35,10 @@ teardown() { rm -rf "$TD"; }
     SUAP_LOCALE_FILE="$TD/nao-existe" run bash "$TD/scripts/run_suap.sh"
     assert_success
     assert_output --partial "-w 5 --threads 1"
+}
+@test "equivale ao activate: VIRTUAL_ENV e PATH do venv (barra final ignorada)" {
+    printf 'VENV_DIR=%s/venv/\n' "$TD" > "$TD/.env"
+    run bash "$TD/scripts/run_suap.sh"
+    assert_success
+    assert_output --partial "VIRTUAL_ENV=$TD/venv PATH=$TD/venv/bin"
 }
