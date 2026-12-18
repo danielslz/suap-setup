@@ -202,3 +202,38 @@ teardown() { rm -rf "$TD"; }
     run "$BIN" doctor --role app --no-fetch
     [ ! -e "$TD/manage.log" ]
 }
+# ---------- processo mais antigo que o runner ----------
+stale_setup() {
+    sleep 60 &
+    SLEEP_PID=$!
+    printf '#!/bin/sh\nif [ "$1" = "pid" ]; then echo %s; exit 0; fi\necho "suap RUNNING pid 1"\n' "$SLEEP_PID" > "${TD}/stubs/supervisorctl"
+    chmod +x "${TD}/stubs/supervisorctl"
+}
+@test "doctor: runner alterado depois do início do processo gera WARN com o comando de restart" {
+    stale_setup
+    touch -d '+1 hour' "${BASE}/scripts/run_suap.sh"
+    run "$BIN" doctor --role app --no-fetch
+    kill "$SLEEP_PID" 2> /dev/null || true
+    assert_output --partial "alterado depois de o processo iniciar"
+    assert_output --partial "supervisorctl restart suap"
+}
+@test "doctor: runner mais antigo que o processo não avisa" {
+    stale_setup
+    touch -d '-1 hour' "${BASE}/scripts/run_suap.sh" "${BASE}/.env"
+    run "$BIN" doctor --role app --no-fetch
+    kill "$SLEEP_PID" 2> /dev/null || true
+    refute_output --partial "alterado depois de o processo iniciar"
+}
+@test "doctor: .env alterado depois só importa se o runner o lê" {
+    stale_setup
+    touch -d '-1 hour' "${BASE}/scripts/run_suap.sh"
+    touch -d '+1 hour' "${BASE}/.env"
+    run "$BIN" doctor --role app --no-fetch
+    assert_output --partial "${BASE}/.env alterado depois"
+    printf '#!/bin/bash\necho runner sem leitura de ambiente\n' > "${BASE}/scripts/run_suap.sh"
+    chmod +x "${BASE}/scripts/run_suap.sh"
+    touch -d '-1 hour' "${BASE}/scripts/run_suap.sh"
+    run "$BIN" doctor --role app --no-fetch
+    kill "$SLEEP_PID" 2> /dev/null || true
+    refute_output --partial "alterado depois de o processo iniciar"
+}

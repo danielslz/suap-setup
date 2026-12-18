@@ -860,6 +860,7 @@ Somente leitura; imprime `[OK]`, `[WARN]` ou `[FAIL]` e sai com código 1 se hou
 - **celery:** `celery` no venv e pacote `flower` importável (Flower é o subcomando `celery flower`, não um executável); `celery_worker`, `celery_beat` e `celery_flower` RUNNING, Flower sem `admin:admin`, Redis com AUTH (`redis://:SENHA@host`).
 - **nginx:** `nginx -t`, upstreams e resposta dos nós.
 - **redis:** resposta, senha e endereço de escuta.
+- **Processo desatualizado:** para cada programa `RUNNING`, avisa se o `run_*.sh` (ou o `${BASE_DIR}/.env`, quando o runner o lê) foi modificado depois do início do processo, e sugere `supervisorctl restart <programa>`. Compara só datas (início do processo via `ps -o etimes` contra o mtime dos arquivos), porque o `/proc/<pid>/environ` não é confiável: o Celery sobrescreve o título do processo (`setproctitle`).
 - **Adoção:** diff entre `.conf`/`run_*.sh` instalados e os do projeto; detecção de gunicorn/celery sob systemd.
 - **docker:** encaminha para `suap-setup deploy check`.
 

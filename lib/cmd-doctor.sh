@@ -190,6 +190,29 @@ _doc_python() {
   fi
 }
 
+# _doc_stale(programa, runner): avisa se o runner (ou o .env que ele lê) foi alterado depois de o processo iniciar.
+# Usa só datas: o /proc/<pid>/environ não é confiável (o Celery sobrescreve o título do processo).
+_doc_stale() {
+  local prog="$1" runner="$2" pid etimes started now f newer="" fmt
+  pid="$(supervisorctl pid "${prog}" 2> /dev/null | head -n 1)"
+  case "${pid}" in '' | *[!0-9]* | 0) return 0 ;; esac
+  etimes="$(ps -o etimes= -p "${pid}" 2> /dev/null | tr -d ' ')"
+  case "${etimes}" in '' | *[!0-9]*) return 0 ;; esac
+  now="$(date +%s)"
+  started=$((now - etimes))
+  for f in "${runner}" "${DOC_BASE_DIR}/.env"; do
+    [ -f "${f}" ] || continue
+    # o .env só importa se o runner o lê
+    if [ "${f}" = "${DOC_BASE_DIR}/.env" ] && ! grep -q '\.env' "${runner}" 2> /dev/null; then continue; fi
+    if [ "$(stat -c %Y "${f}" 2> /dev/null || echo 0)" -gt "${started}" ]; then
+      newer="${newer:+${newer}, }${f}"
+    fi
+  done
+  if [ -n "${newer}" ]; then
+    fmt="$(date -d "@${started}" '+%d/%m %H:%M' 2> /dev/null || echo "${started}")"
+    _warn "${prog}: ${newer} alterado depois de o processo iniciar (${fmt}); o processo ainda usa a versão antiga. Reinicie: supervisorctl restart ${prog}"
+  fi
+}
 # _doc_programs: lista de programas conforme o papel.
 _doc_supervisor() {
   _section "Supervisor"
@@ -244,7 +267,10 @@ _doc_supervisor() {
       local st
       st="$(supervisorctl status "${prog}" 2> /dev/null | head -n 1)"
       case "${st}" in
-        *RUNNING*) _ok "Programa ${prog}: RUNNING" ;;
+        *RUNNING*)
+          _ok "Programa ${prog}: RUNNING"
+          _doc_stale "${prog}" "${cmd}"
+          ;;
         "") _warn "Programa ${prog}: status indisponível (permissão/supervisord parado?)" ;;
         *) _fail "Programa ${prog}: ${st}" ;;
       esac
